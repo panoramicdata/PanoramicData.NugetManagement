@@ -60,7 +60,13 @@ public sealed class CodacyGateRemediation : IRemediation
 		var bytes = File.ReadAllBytes(fullPath);
 		hasBom = bytes.AsSpan().StartsWith(_byteOrderMark);
 		edited = string.Empty;
-		return TryDecode(bytes, hasBom, out var text) && CodacyGateWorkflow.AddGate(text) is { } result && (edited = result) is not null;
+		if (!TryDecode(bytes, hasBom, out var text) || CodacyGateWorkflow.AddGate(text) is not { } result)
+		{
+			return false;
+		}
+
+		edited = result;
+		return true;
 	}
 
 	/// <summary>
