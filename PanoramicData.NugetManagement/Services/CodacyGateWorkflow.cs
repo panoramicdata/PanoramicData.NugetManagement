@@ -27,12 +27,12 @@ public static partial class CodacyGateWorkflow
 	/// <summary>
 	/// The job id, which is also the check run name branch protection matches.
 	/// </summary>
-	public const string JobName = "codacy-gate";
+	public static string JobName { get; } = "codacy-gate";
 
 	/// <summary>
 	/// The Codacy check run the job waits for.
 	/// </summary>
-	public const string CheckName = "Codacy Static Code Analysis";
+	public static string CheckName { get; } = "Codacy Static Code Analysis";
 
 	private const string _runsOnToken = "{{RUNS_ON}}";
 
@@ -53,11 +53,14 @@ public static partial class CodacyGateWorkflow
 		        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 		      run: |
 		        deadline=$((SECONDS + 1500))
+		        url="https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=Codacy%20Static%20Code%20Analysis&per_page=100"
 		        while true; do
-		          found=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" --paginate \
-		            --jq '.check_runs[] | select(.name == "Codacy Static Code Analysis") | "\(.id) \(.status) \(.conclusion // "none")"' \
-		            | sort -n | tail -n 1) || found=""
-		          read -r _ status conclusion <<< "$found"
+		          body=$(curl -sS --fail -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url") || {
+		            echo "::warning::The GitHub API call failed, retrying."
+		            body=""
+		          }
+		          status=$(printf '%s' "$body" | grep -o '"status": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
+		          conclusion=$(printf '%s' "$body" | grep -o '"conclusion": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
 		          if [ "$status" = "completed" ]; then
 		            if [ "$conclusion" = "success" ]; then
 		              echo "Codacy Static Code Analysis succeeded for $HEAD_SHA."
@@ -76,11 +79,17 @@ public static partial class CodacyGateWorkflow
 		""";
 
 	/// <summary>
+	/// The job as workflow lines at the workflow norm of 2 spaces for the job key.
+	/// </summary>
+	/// <param name="runsOn">The <c>runs-on</c> value.</param>
+	public static string[] JobLines(string runsOn) => JobLines(runsOn, 2);
+
+	/// <summary>
 	/// The job as workflow lines, indented as a job whose key sits <paramref name="jobIndent"/> spaces in.
 	/// </summary>
 	/// <param name="runsOn">The <c>runs-on</c> value, such as <c>[pdl-public]</c> or <c>ubuntu-latest</c>.</param>
-	/// <param name="jobIndent">The indent of the job key; 2 is the workflow norm.</param>
-	public static string[] JobLines(string runsOn, int jobIndent = 2)
+	/// <param name="jobIndent">The indent of the job key.</param>
+	public static string[] JobLines(string runsOn, int jobIndent)
 	{
 		var padding = new string(' ', Math.Max(0, jobIndent - 2));
 		return _jobTemplate

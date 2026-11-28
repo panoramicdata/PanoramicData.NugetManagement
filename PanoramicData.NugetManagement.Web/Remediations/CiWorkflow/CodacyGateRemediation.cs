@@ -40,9 +40,7 @@ public sealed class CodacyGateRemediation : IRemediation
 			return;
 		}
 
-		var bytes = File.ReadAllBytes(fullPath);
-		var hasBom = bytes.AsSpan().StartsWith(_byteOrderMark);
-		if (!TryDecode(bytes, hasBom, out var text) || CodacyGateWorkflow.AddGate(text) is not { } edited)
+		if (!TryEdit(fullPath, out var edited, out var hasBom))
 		{
 			onOutput?.Invoke($"⚠️ [CI-19] {workflowFile} can no longer be edited safely and was left unchanged — it needs a person or Fix with AI.");
 			return;
@@ -51,6 +49,18 @@ public sealed class CodacyGateRemediation : IRemediation
 		File.WriteAllText(fullPath, edited, new UTF8Encoding(hasBom));
 		applied.Add(workflowFile);
 		onOutput?.Invoke($"✅ [CI-19] {workflowFile} now has the {CodacyGateWorkflow.JobName} job (require it in branch protection)");
+	}
+
+	/// <summary>
+	/// Reads the file and appends the job, or reports that it cannot be done safely. Also reports whether the
+	/// file starts with a byte order mark, so the write can keep it.
+	/// </summary>
+	private static bool TryEdit(string fullPath, out string edited, out bool hasBom)
+	{
+		var bytes = File.ReadAllBytes(fullPath);
+		hasBom = bytes.AsSpan().StartsWith(_byteOrderMark);
+		edited = string.Empty;
+		return TryDecode(bytes, hasBom, out var text) && CodacyGateWorkflow.AddGate(text) is { } result && (edited = result) is not null;
 	}
 
 	/// <summary>

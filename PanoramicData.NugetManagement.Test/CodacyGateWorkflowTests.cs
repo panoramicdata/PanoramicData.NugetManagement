@@ -83,7 +83,7 @@ public class CodacyGateWorkflowTests
 		Scalar(permissions, "checks").Should().Be("read");
 		gate.Children.Should().NotContainKey(new YamlScalarNode("needs"));
 		Scalar(step, "run").Should().Contain("sleep 30").And.Contain(CodacyGateWorkflow.CheckName)
-			.And.Contain("--paginate").And.Contain("did not report");
+			.And.Contain("check_name=Codacy%20Static%20Code%20Analysis").And.Contain("did not report");
 	}
 
 	[Fact]

@@ -141,11 +141,14 @@ jobs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         deadline=$((SECONDS + 1500))
+        url="https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=Codacy%20Static%20Code%20Analysis&per_page=100"
         while true; do
-          found=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs" --paginate \
-            --jq '.check_runs[] | select(.name == "Codacy Static Code Analysis") | "\(.id) \(.status) \(.conclusion // "none")"' \
-            | sort -n | tail -n 1) || found=""
-          read -r _ status conclusion <<< "$found"
+          body=$(curl -sS --fail -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url") || {
+            echo "::warning::The GitHub API call failed, retrying."
+            body=""
+          }
+          status=$(printf '%s' "$body" | grep -o '"status": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
+          conclusion=$(printf '%s' "$body" | grep -o '"conclusion": *"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
           if [ "$status" = "completed" ]; then
             if [ "$conclusion" = "success" ]; then
               echo "Codacy Static Code Analysis succeeded for $HEAD_SHA."

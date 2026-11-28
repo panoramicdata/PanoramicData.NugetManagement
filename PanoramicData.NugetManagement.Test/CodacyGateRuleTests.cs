@@ -20,7 +20,6 @@ public sealed class CodacyGateRuleTests : IDisposable
 	public void Dispose()
 	{
 		Directory.Delete(_root, recursive: true);
-		GC.SuppressFinalize(this);
 	}
 
 	private static RepositoryContext ContextWith(Dictionary<string, string> files)
