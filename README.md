@@ -259,6 +259,30 @@ reason, and never counts against the repository. Because the rule still runs, th
 also tell you when a waiver has outlived its problem: one whose rule now passes on its own is
 marked **No longer needed**, and can be deleted.
 
+## Gating pull requests on Codacy
+
+Codacy reports through its own GitHub App, so a pull request that adds new Codacy issues still
+shows a green CI run. The `codacy-gate` job in `.github/workflows/ci.yml` closes that gap: on a
+pull request it waits for the `Codacy Static Code Analysis` check of the head commit and fails
+unless that check finishes with `success`. A neutral, skipped, cancelled or failed result fails the
+job, and so does Codacy never reporting within about 25 minutes.
+
+**Require this check in branch protection (or a ruleset): `codacy-gate`.** GitHub displays it as
+`CI / codacy-gate (pull_request)`, but a required status check matches the job name, `codacy-gate`,
+which is the check run name the API reports. Requiring it is a repository setting, not a file, so
+the app cannot make it for you. The job is skipped on pushes and tags, which branch protection
+counts as passing, and the `publish` job does not depend on it.
+
+Only Static Code Analysis is gated. `Codacy Diff Coverage` and `Codacy Coverage Variation` exist
+only where coverage is uploaded, are posted after the tests finish, and can fail on a rounding
+change in a one-line pull request; coverage is held by TST-10 and CQ-07 instead. The job needs no
+new secret: it uses the built-in `GITHUB_TOKEN` with `checks: read`.
+
+Rule **CI-19** (warning) fails a repository that uses Codacy (a workflow naming
+`CODACY_PROJECT_TOKEN`, or a `.codacy.yml` or `.codacy/` directory) when no workflow defines the
+job. Its fix appends the job to `ci.yml`, reusing the runner the workflow already uses, and
+declines any file it cannot append to with certainty. CI-08's whole-file template carries the job
+for the same repositories.
 ## Available Rules
 
 Use `RuleRegistry.Rules` to enumerate all discovered rules at runtime.

@@ -140,7 +140,7 @@ public class CiWorkflowMatchesMerakiRule : RuleBase, IGovernsDependency
 					{
 						["remediation_type"] = "replace_file_content",
 						["file"] = ciWorkflowPath,
-						["new_content"] = Standards.GetTrustedPublishingCiWorkflowContent(expectedNuGetUser),
+						["new_content"] = Standards.GetTrustedPublishingCiWorkflowContent(expectedNuGetUser, includeCodacyGate: Services.CodacyGateWorkflow.RepositoryUsesCodacy(context)),
 						["missing_snippets"] = missing.ToArray()
 					}
 				}));
