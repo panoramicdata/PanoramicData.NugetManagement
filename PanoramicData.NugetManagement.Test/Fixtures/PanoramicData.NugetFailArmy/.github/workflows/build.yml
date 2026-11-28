@@ -12,3 +12,7 @@ jobs:
 	    run: ./Fail.Test --coverage --coverage-settings coverage.config
 	  - name: Run tests
 	    run: ./Fail.Test/bin/Debug/net10.0/Fail.Test
+	  - name: Report to Codacy
+	    run: ./report.sh
+	    env:
+	      CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}

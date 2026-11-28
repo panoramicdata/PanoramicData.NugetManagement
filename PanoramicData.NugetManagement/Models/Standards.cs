@@ -497,8 +497,9 @@ public static class Standards
 	/// <summary>
 	/// The standard CI workflow content for GitHub Actions with Trusted Publishing.
 	/// Used by CI-08 when the existing workflow is missing required snippets.
+	/// With <paramref name="includeCodacyGate"/> it also carries the <c>codacy-gate</c> job (CI-19), which CI-08 asks for exactly when the repository uses Codacy.
 	/// </summary>
-	public static string GetTrustedPublishingCiWorkflowContent(string nuGetUser)
+	public static string GetTrustedPublishingCiWorkflowContent(string nuGetUser, bool includeCodacyGate = false)
 		=> string.Join("\n",
 		new[]
 		{
@@ -566,7 +567,7 @@ public static class Standards
 				string.Empty,
 				"    - name: Push to NuGet",
 			 "      run: dotnet nuget push ./artifacts/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json"
-		});
+		}.Concat(includeCodacyGate ? [string.Empty, ..CodacyGateWorkflow.JobLines("ubuntu-latest")] : []));
 
 	/// <summary>
 	/// The standard .gitignore content for .NET repositories.
