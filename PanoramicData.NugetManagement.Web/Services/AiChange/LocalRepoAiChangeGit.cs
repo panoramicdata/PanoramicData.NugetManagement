@@ -197,6 +197,23 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 	{
 		var problems = new List<string>();
 
+		await DiscardChangesAsync(problems, cancellationToken).ConfigureAwait(false);
+		await CheckoutMainAsync(branch, problems, cancellationToken).ConfigureAwait(false);
+
+		if (deleteRemoteBranch)
+		{
+			await DeleteRemoteBranchAsync(branch, problems, cancellationToken).ConfigureAwait(false);
+		}
+
+		await LocalRepoService
+			.RunNetworkGitWithRetryAsync(clonePath, ["pull", "--ff-only"], null, cancellationToken)
+			.ConfigureAwait(false);
+
+		return problems.Count == 0 ? null : string.Join(" ", problems);
+	}
+
+	private async Task DiscardChangesAsync(List<string> problems, CancellationToken cancellationToken)
+	{
 		var (reset, resetText) = await GitAsync(["reset", "--hard"], cancellationToken).ConfigureAwait(false);
 
 		if (!reset)
@@ -210,7 +227,10 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 		{
 			problems.Add($"could not remove untracked files: {cleanText.Trim()}");
 		}
+	}
 
+	private async Task CheckoutMainAsync(string branch, List<string> problems, CancellationToken cancellationToken)
+	{
 		var (onMain, checkoutText) = await GitAsync(["checkout", "main"], cancellationToken).ConfigureAwait(false);
 
 		if (!onMain)
@@ -224,34 +244,27 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 		if (!onMain)
 		{
 			problems.Add($"could not return to main, so the clone is still on {branch}: {checkoutText.Trim()}");
+			return;
 		}
-		else
+
+		var (deleted, deleteText) = await GitAsync(["branch", "-D", branch], cancellationToken).ConfigureAwait(false);
+
+		if (!deleted)
 		{
-			var (deleted, deleteText) = await GitAsync(["branch", "-D", branch], cancellationToken).ConfigureAwait(false);
-
-			if (!deleted)
-			{
-				problems.Add($"the local branch {branch} could not be deleted: {deleteText.Trim()}");
-			}
+			problems.Add($"the local branch {branch} could not be deleted: {deleteText.Trim()}");
 		}
+	}
 
-		if (deleteRemoteBranch)
-		{
-			var (remoteDeleted, remoteText) = await LocalRepoService
-				.RunNetworkGitWithRetryAsync(clonePath, ["push", "origin", "--delete", branch], null, cancellationToken)
-				.ConfigureAwait(false);
-
-			if (!remoteDeleted)
-			{
-				problems.Add($"the branch {branch} could not be deleted on origin: {remoteText.Trim()}");
-			}
-		}
-
-		await LocalRepoService
-			.RunNetworkGitWithRetryAsync(clonePath, ["pull", "--ff-only"], null, cancellationToken)
+	private async Task DeleteRemoteBranchAsync(string branch, List<string> problems, CancellationToken cancellationToken)
+	{
+		var (remoteDeleted, remoteText) = await LocalRepoService
+			.RunNetworkGitWithRetryAsync(clonePath, ["push", "origin", "--delete", branch], null, cancellationToken)
 			.ConfigureAwait(false);
 
-		return problems.Count == 0 ? null : string.Join(" ", problems);
+		if (!remoteDeleted)
+		{
+			problems.Add($"the branch {branch} could not be deleted on origin: {remoteText.Trim()}");
+		}
 	}
 
 	private Task<(bool Success, string Output)> GitAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)

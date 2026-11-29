@@ -107,105 +107,18 @@ public sealed class AiChangePipeline(
 		CancellationToken cancellationToken)
 	{
 		var branch = $"ai/{request.Slug}";
-		var deleteRemote = false;
+		var state = new BranchState();
 
 		await git.CreateBranchAsync(branch, cancellationToken).ConfigureAwait(false);
 
 		try
 		{
-			var (early, redFilter, redEvidence) = await prepare().ConfigureAwait(false);
-
-			if (early is not null)
-			{
-				return Finish(say, early);
-			}
-
-			if (options.ChangesReady is { } changesReady)
-			{
-				try
-				{
-					await changesReady(cancellationToken).ConfigureAwait(false);
-				}
-				catch (Exception ex) when (ex is not OperationCanceledException)
-				{
-					say($"⚠️ Could not keep a copy of the changes for the Changes tab: {ex.Message}");
-				}
-			}
-
-			var gate = await RunLocalGateAsync(redFilter, cancellationToken).ConfigureAwait(false);
-
-			if (!gate.Passed)
-			{
-				return Finish(say, Failed(gate.FailedGate!, gate.Message));
-			}
-
-			// From here until a pull request owns the branch, it may exist on origin with nothing to clean it
-			// up, so a failure below must delete it.
-			deleteRemote = true;
-
-			string sha;
-			int number;
-
-			try
-			{
-				sha = await git.CommitAsync(request.Title, cancellationToken).ConfigureAwait(false);
-				await git.PushBranchAsync(branch, cancellationToken).ConfigureAwait(false);
-
-				number = await github
-					.CreatePullRequestAsync(
-						request.Owner,
-						request.Name,
-						branch,
-						"main",
-						request.Title,
-						BuildBody(request, redEvidence, gate.Message),
-						cancellationToken)
-					.ConfigureAwait(false);
-			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
-			{
-				return Finish(say, new AiChangeOutcome(
-					AiChangeOutcomeKind.DeliveryFailed,
-					$"Delivery failed before a pull request existed: {ex.Message}"));
-			}
-
-			// The pull request now owns the branch, and a failed check or merge leaves both for a person.
-			deleteRemote = false;
-
-			say($"Opened pull request #{number}.");
-
-			var ci = await WaitForCiAsync(request, sha, say, cancellationToken).ConfigureAwait(false);
-
-			if (ci is not null)
-			{
-				return Finish(say, ci with { PullRequestNumber = number });
-			}
-
-			try
-			{
-				await github
-					.MergePullRequestAsync(request.Owner, request.Name, number, sha, cancellationToken)
-					.ConfigureAwait(false);
-			}
-			catch (Exception ex) when (ex is not OperationCanceledException)
-			{
-				return Finish(say, new AiChangeOutcome(
-					AiChangeOutcomeKind.LeftOpenMergeRefused,
-					$"GitHub refused the merge of #{number}: {ex.Message}",
-					number));
-			}
-
-			deleteRemote = true;
-
-			return Finish(say, new AiChangeOutcome(
-				AiChangeOutcomeKind.Merged,
-				$"Merged pull request #{number}.",
-				number));
+			return await DeliverBranchAsync(request, branch, say, prepare, state, cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
 			// CancellationToken.None on purpose: a stop is the very case that needs the clone put back.
-			var problem = await git.ReturnToMainAsync(branch, deleteRemote, CancellationToken.None).ConfigureAwait(false);
+			var problem = await git.ReturnToMainAsync(branch, state.DeleteRemote, CancellationToken.None).ConfigureAwait(false);
 
 			// Said, not swallowed: a clone left on an ai/ branch blocks every later fix on this repository,
 			// and the outcome line alone (even "Merged") would not tell anyone.
@@ -214,6 +127,143 @@ public sealed class AiChangePipeline(
 				say($"⚠️ {problem}");
 			}
 		}
+	}
+
+	/// <summary>
+	/// Whether the branch may exist on origin with nothing to clean it up, which decides whether it is
+	/// deleted there when the clone goes back to main.
+	/// </summary>
+	private sealed class BranchState
+	{
+		public bool DeleteRemote { get; set; }
+	}
+
+	private async Task<AiChangeOutcome> DeliverBranchAsync(
+		AiChangeRequest request,
+		string branch,
+		Action<string> say,
+		Func<Task<(AiChangeOutcome? Early, string? RedFilter, string RedEvidence)>> prepare,
+		BranchState state,
+		CancellationToken cancellationToken)
+	{
+		var (early, redFilter, redEvidence) = await prepare().ConfigureAwait(false);
+
+		if (early is not null)
+		{
+			return Finish(say, early);
+		}
+
+		await KeepChangesAsync(say, cancellationToken).ConfigureAwait(false);
+
+		var gate = await RunLocalGateAsync(redFilter, cancellationToken).ConfigureAwait(false);
+
+		if (!gate.Passed)
+		{
+			return Finish(say, Failed(gate.FailedGate!, gate.Message));
+		}
+
+		// From here until a pull request owns the branch, it may exist on origin with nothing to clean it
+		// up, so a failure below must delete it.
+		state.DeleteRemote = true;
+
+		var (sha, number, failure) = await OpenPullRequestAsync(request, branch, BuildBody(request, redEvidence, gate.Message), cancellationToken).ConfigureAwait(false);
+
+		if (failure is not null)
+		{
+			return Finish(say, failure);
+		}
+
+		// The pull request now owns the branch, and a failed check or merge leaves both for a person.
+		state.DeleteRemote = false;
+
+		say($"Opened pull request #{number}.");
+
+		var ci = await WaitForCiAsync(request, sha!, say, cancellationToken).ConfigureAwait(false);
+
+		if (ci is not null)
+		{
+			return Finish(say, ci with { PullRequestNumber = number });
+		}
+
+		var merged = await MergeAsync(request, number, sha!, cancellationToken).ConfigureAwait(false);
+		state.DeleteRemote = merged.Kind == AiChangeOutcomeKind.Merged;
+
+		return Finish(say, merged);
+	}
+
+	private async Task KeepChangesAsync(Action<string> say, CancellationToken cancellationToken)
+	{
+		if (options.ChangesReady is not { } changesReady)
+		{
+			return;
+		}
+
+		try
+		{
+			await changesReady(cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			say($"⚠️ Could not keep a copy of the changes for the Changes tab: {ex.Message}");
+		}
+	}
+
+	/// <summary>
+	/// Commits, pushes and opens the pull request. The failure is set, and the rest is not, when any of
+	/// those steps went wrong.
+	/// </summary>
+	private async Task<(string? Sha, int Number, AiChangeOutcome? Failure)> OpenPullRequestAsync(
+		AiChangeRequest request,
+		string branch,
+		string body,
+		CancellationToken cancellationToken)
+	{
+		try
+		{
+			var sha = await git.CommitAsync(request.Title, cancellationToken).ConfigureAwait(false);
+			await git.PushBranchAsync(branch, cancellationToken).ConfigureAwait(false);
+
+			var number = await github
+				.CreatePullRequestAsync(
+					request.Owner,
+					request.Name,
+					branch,
+					"main",
+					request.Title,
+					body,
+					cancellationToken)
+				.ConfigureAwait(false);
+
+			return (sha, number, null);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			return (null, 0, new AiChangeOutcome(
+				AiChangeOutcomeKind.DeliveryFailed,
+				$"Delivery failed before a pull request existed: {ex.Message}"));
+		}
+	}
+
+	private async Task<AiChangeOutcome> MergeAsync(AiChangeRequest request, int number, string sha, CancellationToken cancellationToken)
+	{
+		try
+		{
+			await github
+				.MergePullRequestAsync(request.Owner, request.Name, number, sha, cancellationToken)
+				.ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			return new AiChangeOutcome(
+				AiChangeOutcomeKind.LeftOpenMergeRefused,
+				$"GitHub refused the merge of #{number}: {ex.Message}",
+				number);
+		}
+
+		return new AiChangeOutcome(
+			AiChangeOutcomeKind.Merged,
+			$"Merged pull request #{number}.",
+			number);
 	}
 
 	private static AiChangeOutcome Finish(Action<string> say, AiChangeOutcome outcome)

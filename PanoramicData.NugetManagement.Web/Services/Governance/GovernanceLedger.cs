@@ -87,9 +87,28 @@ public sealed partial class GovernanceLedger
 	/// Opens the ledger in a folder, continuing from whatever is already there.
 	/// </summary>
 	/// <param name="directory">The folder the monthly files live in.</param>
+	public GovernanceLedger(string directory)
+		: this(directory, null, null)
+	{
+	}
+
+	/// <summary>
+	/// Opens the ledger in a folder, continuing from whatever is already there.
+	/// </summary>
+	/// <param name="directory">The folder the monthly files live in.</param>
+	/// <param name="policyHash">Supplies the hash of the policy in force, stamped on every entry.</param>
+	public GovernanceLedger(string directory, Func<string?>? policyHash)
+		: this(directory, policyHash, null)
+	{
+	}
+
+	/// <summary>
+	/// Opens the ledger in a folder, continuing from whatever is already there.
+	/// </summary>
+	/// <param name="directory">The folder the monthly files live in.</param>
 	/// <param name="policyHash">Supplies the hash of the policy in force, stamped on every entry.</param>
 	/// <param name="clock">The clock; the system's when null.</param>
-	public GovernanceLedger(string directory, Func<string?>? policyHash = null, TimeProvider? clock = null)
+	public GovernanceLedger(string directory, Func<string?>? policyHash, TimeProvider? clock)
 	{
 		_directory = directory;
 		_policyHash = policyHash ?? (() => null);
@@ -142,7 +161,8 @@ public sealed partial class GovernanceLedger
 			var policyHash = _policyHash();
 
 			var previous = _head;
-			var body = Body(seq, now, actor, kind, repository, ruleId, policyHash, dataElement, previous);
+			var unsealed = new LedgerEntry(seq, now, actor, kind, repository, ruleId, policyHash, dataElement, previous, string.Empty);
+			var body = Body(unsealed);
 			var hash = Sha256(body);
 			var line = string.Concat(body.AsSpan(0, body.Length - 1), ",\"hash\":\"", hash, "\"}");
 
@@ -152,9 +172,30 @@ public sealed partial class GovernanceLedger
 			_seq = seq;
 			_head = hash;
 
-			return new LedgerEntry(seq, now, actor, kind, repository, ruleId, policyHash, dataElement, previous, hash);
+			return unsealed with { Hash = hash };
 		}
 	}
+
+	/// <summary>
+	/// Entries, newest first.
+	/// </summary>
+	public IReadOnlyList<LedgerEntry> Query()
+		=> Query(null, null, 100, null);
+
+	/// <summary>
+	/// Entries, newest first.
+	/// </summary>
+	/// <param name="kind">Only this kind, or null for all.</param>
+	public IReadOnlyList<LedgerEntry> Query(string? kind)
+		=> Query(kind, null, 100, null);
+
+	/// <summary>
+	/// Entries, newest first.
+	/// </summary>
+	/// <param name="kind">Only this kind, or null for all.</param>
+	/// <param name="repository">Only this repository, or null for all.</param>
+	public IReadOnlyList<LedgerEntry> Query(string? kind, string? repository)
+		=> Query(kind, repository, 100, null);
 
 	/// <summary>
 	/// Entries, newest first.
@@ -163,7 +204,7 @@ public sealed partial class GovernanceLedger
 	/// <param name="repository">Only this repository, or null for all.</param>
 	/// <param name="take">At most this many.</param>
 	/// <param name="beforeSeq">Only entries older than this one, for paging.</param>
-	public IReadOnlyList<LedgerEntry> Query(string? kind = null, string? repository = null, int take = 100, long? beforeSeq = null)
+	public IReadOnlyList<LedgerEntry> Query(string? kind, string? repository, int take, long? beforeSeq)
 	{
 		lock (_gate)
 		{
@@ -184,63 +225,103 @@ public sealed partial class GovernanceLedger
 	{
 		lock (_gate)
 		{
-			var previousHash = (string?)null;
-			long previousSeq = 0;
-			long count = 0;
-			var startsAfterRetention = false;
+			var walk = new ChainWalk();
 
 			foreach (var line in ReadLines())
 			{
-				var match = HashSuffix().Match(line);
-
-				if (!match.Success)
+				if (walk.Check(line) is { } failure)
 				{
-					return new LedgerVerification(false, count, previousSeq + 1, "an entry has no hash", previousHash, startsAfterRetention);
+					return failure;
 				}
-
-				var body = string.Concat(line.AsSpan(0, match.Index), "}");
-				var claimed = match.Groups["hash"].Value;
-				LedgerEntry entry;
-
-				try
-				{
-					entry = Parse(line);
-				}
-				catch (JsonException)
-				{
-					return new LedgerVerification(false, count, previousSeq + 1, "an entry is not valid JSON", previousHash, startsAfterRetention);
-				}
-
-				if (!string.Equals(Sha256(body), claimed, StringComparison.Ordinal))
-				{
-					return new LedgerVerification(false, count, entry.Seq, "an entry's text no longer matches its hash", previousHash, startsAfterRetention);
-				}
-
-				if (previousHash is null)
-				{
-					// The first entry we can see. If it is not the first ever written, older months were
-					// removed by retention and its predecessor is no longer here to check against.
-					startsAfterRetention = entry.Seq != 1;
-				}
-				else
-				{
-					if (entry.Seq != previousSeq + 1)
-					{
-						return new LedgerVerification(false, count, entry.Seq, $"expected entry {previousSeq + 1} but found {entry.Seq}: an entry is missing or out of order", previousHash, startsAfterRetention);
-					}
-
-					if (!string.Equals(entry.PrevHash, previousHash, StringComparison.Ordinal))
-					{
-						return new LedgerVerification(false, count, entry.Seq, "an entry does not link to the one before it", previousHash, startsAfterRetention);
-					}
-				}
-
-				previousHash = claimed;
-				previousSeq = entry.Seq;
-				count++;
 			}
 
-			return new LedgerVerification(true, count, null, null, previousHash, startsAfterRetention);
+			return new LedgerVerification(true, walk.Count, null, null, walk.PreviousHash, walk.StartsAfterRetention);
+		}
+	}
+
+	/// <summary>
+	/// Where a walk along the chain has got to, and the check each entry must pass to move it on.
+	/// </summary>
+	private sealed class ChainWalk
+	{
+		public string? PreviousHash { get; private set; }
+
+		public long PreviousSeq { get; private set; }
+
+		public long Count { get; private set; }
+
+		public bool StartsAfterRetention { get; private set; }
+
+		/// <summary>
+		/// Checks one line and moves on past it. Null when it is sound, otherwise where the chain breaks.
+		/// </summary>
+		public LedgerVerification? Check(string line)
+		{
+			var match = HashSuffix().Match(line);
+
+			if (!match.Success)
+			{
+				return Broken(PreviousSeq + 1, "an entry has no hash");
+			}
+
+			var claimed = match.Groups["hash"].Value;
+
+			if (TryParse(line) is not { } entry)
+			{
+				return Broken(PreviousSeq + 1, "an entry is not valid JSON");
+			}
+
+			var body = string.Concat(line.AsSpan(0, match.Index), "}");
+
+			if (!string.Equals(Sha256(body), claimed, StringComparison.Ordinal))
+			{
+				return Broken(entry.Seq, "an entry's text no longer matches its hash");
+			}
+
+			if (LinkProblem(entry) is { } problem)
+			{
+				return Broken(entry.Seq, problem);
+			}
+
+			PreviousHash = claimed;
+			PreviousSeq = entry.Seq;
+			Count++;
+			return null;
+		}
+
+		private LedgerVerification Broken(long seq, string reason)
+			=> new(false, Count, seq, reason, PreviousHash, StartsAfterRetention);
+
+		private string? LinkProblem(LedgerEntry entry)
+		{
+			if (PreviousHash is null)
+			{
+				// The first entry we can see. If it is not the first ever written, older months were
+				// removed by retention and its predecessor is no longer here to check against.
+				StartsAfterRetention = entry.Seq != 1;
+				return null;
+			}
+
+			if (entry.Seq != PreviousSeq + 1)
+			{
+				return $"expected entry {PreviousSeq + 1} but found {entry.Seq}: an entry is missing or out of order";
+			}
+
+			return string.Equals(entry.PrevHash, PreviousHash, StringComparison.Ordinal)
+				? null
+				: "an entry does not link to the one before it";
+		}
+
+		private static LedgerEntry? TryParse(string line)
+		{
+			try
+			{
+				return Parse(line);
+			}
+			catch (JsonException)
+			{
+				return null;
+			}
 		}
 	}
 
@@ -313,17 +394,13 @@ public sealed partial class GovernanceLedger
 			root.GetProperty("hash").GetString()!);
 	}
 
-	private static string Body(
-		long seq,
-		DateTimeOffset at,
-		string actor,
-		string kind,
-		string? repository,
-		string? ruleId,
-		string? policyHash,
-		JsonElement data,
-		string prevHash)
+	/// <summary>
+	/// The entry as text, without its hash: the form the hash is taken over and the line is written in.
+	/// </summary>
+	private static string Body(LedgerEntry entry)
 	{
+		var (seq, at, actor, kind, repository, ruleId, policyHash, data, prevHash, _) = entry;
+
 		using var stream = new MemoryStream();
 
 		using (var writer = new Utf8JsonWriter(stream))

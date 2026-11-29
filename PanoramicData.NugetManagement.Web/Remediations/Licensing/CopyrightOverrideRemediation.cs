@@ -30,7 +30,7 @@ public sealed class CopyrightOverrideRemediation : DataDrivenRemediation
 		{
 			if (GovernedPaths.IsTestFixture(project))
 			{
-				onOutput?.Invoke($"⏭️ [{result.RuleId}] {project} is test-fixture data - leaving it alone.");
+				RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] {project} is test-fixture data - leaving it alone.");
 			}
 			else if (RepositoryFileText.Read(localPath, project) is var (text, _) && CopyrightOverrideClassifier.IsOwnOverride(text, holder))
 			{
@@ -38,7 +38,7 @@ public sealed class CopyrightOverrideRemediation : DataDrivenRemediation
 			}
 			else
 			{
-				onOutput?.Invoke($"⏭️ [{result.RuleId}] {project} has a Copyright that is not only our own notice - leaving it alone.");
+				RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] {project} has a Copyright that is not only our own notice - leaving it alone.");
 			}
 		}
 

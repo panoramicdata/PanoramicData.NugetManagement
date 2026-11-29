@@ -502,26 +502,13 @@ public class DashboardCacheService
 
 		private static void WriteValue(Utf8JsonWriter writer, object? val)
 		{
+			if (TryWriteScalar(writer, val))
+			{
+				return;
+			}
+
 			switch (val)
 			{
-				case null:
-					writer.WriteNullValue();
-					break;
-				case string s:
-					writer.WriteStringValue(s);
-					break;
-				case bool b:
-					writer.WriteBooleanValue(b);
-					break;
-				case int i:
-					writer.WriteNumberValue(i);
-					break;
-				case long l:
-					writer.WriteNumberValue(l);
-					break;
-				case double d:
-					writer.WriteNumberValue(d);
-					break;
 				case string[] arr:
 					writer.WriteStartArray();
 					foreach (var item in arr)
@@ -560,8 +547,35 @@ public class DashboardCacheService
 					writer.WriteEndObject();
 					break;
 				default:
-					writer.WriteStringValue(val.ToString());
+					writer.WriteStringValue(val?.ToString());
 					break;
+			}
+		}
+
+		private static bool TryWriteScalar(Utf8JsonWriter writer, object? val)
+		{
+			switch (val)
+			{
+				case null:
+					writer.WriteNullValue();
+					return true;
+				case string s:
+					writer.WriteStringValue(s);
+					return true;
+				case bool b:
+					writer.WriteBooleanValue(b);
+					return true;
+				case int i:
+					writer.WriteNumberValue(i);
+					return true;
+				case long l:
+					writer.WriteNumberValue(l);
+					return true;
+				case double d:
+					writer.WriteNumberValue(d);
+					return true;
+				default:
+					return false;
 			}
 		}
 	}

@@ -26,7 +26,7 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 	{
 		if (!TryRead(result, out var workflowFile, out var runner))
 		{
-			Say(onOutput, "⏭️ [CI-15] No safe edit was identified for this repository — nothing to do.");
+			RemediationHelpers.Say(onOutput, "⏭️ [CI-15] No safe edit was identified for this repository — nothing to do.");
 			return;
 		}
 
@@ -34,24 +34,22 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 		var fullPath = PathInsideClone(localPath, workflowFile);
 		if (fullPath is null || !File.Exists(fullPath))
 		{
-			Say(onOutput, $"⏭️ [CI-15] {workflowFile} is not a file in this repository — skipping.");
+			RemediationHelpers.Say(onOutput, $"⏭️ [CI-15] {workflowFile} is not a file in this repository — skipping.");
 			return;
 		}
 
 		var edited = Edit(File.ReadAllText(fullPath), result, runner);
 		if (edited is null)
 		{
-			Say(onOutput, $"⚠️ [CI-15] {workflowFile} can no longer be edited safely and was left unchanged — it needs a person or Fix with AI.");
+			RemediationHelpers.Say(onOutput, $"⚠️ [CI-15] {workflowFile} can no longer be edited safely and was left unchanged — it needs a person or Fix with AI.");
 			return;
 		}
 
 		AddCollector(localPath, result, applied, onOutput);
 		File.WriteAllText(fullPath, edited);
 		applied.Add(workflowFile);
-		Say(onOutput, $"✅ [CI-15] {workflowFile} now collects coverage and uploads it to Codacy (needs the CODACY_PROJECT_TOKEN secret — see CQ-07)");
+		RemediationHelpers.Say(onOutput, $"✅ [CI-15] {workflowFile} now collects coverage and uploads it to Codacy (needs the CODACY_PROJECT_TOKEN secret — see CQ-07)");
 	}
-
-	private static void Say(Action<string>? onOutput, string message) => onOutput?.Invoke(message);
 
 	/// <summary>
 	/// The full path of a repository-relative file, or null when it would leave the clone.

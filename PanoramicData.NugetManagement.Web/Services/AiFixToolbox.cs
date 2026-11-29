@@ -113,22 +113,29 @@ public sealed class AiFixToolbox(
 
 		if (_writableFolders?.Any(folder => relativePath.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) == true)
 		{
-			// New files only: a file this session created may be edited again, one that was already there
-			// may not. Adding tests cannot be done by changing the tests that exist, and refusing the
-			// attempt is the only guarantee that none was weakened, skipped or deleted along the way.
-			var existed = File.Exists(Path.Combine(_root, relativePath))
-				&& !(_originals.TryGetValue(relativePath, out var original) && original is null);
-
-			return newFilesOnly && existed
-				? Error($"'{relativePath}' already exists, and in this session existing files are read-only. "
-					+ "Create a new file with a different name instead; do not edit this one.")
-				: null;
+			return RefuseExistingFile(relativePath);
 		}
 
 		var allowed = (_writable ?? []).Order(StringComparer.Ordinal)
 			.Concat((_writableFolders ?? []).Select(folder => folder + "…"));
 
 		return Error($"You may not write '{relativePath}'. This session may only write: {string.Join(", ", allowed)}.");
+	}
+
+	/// <summary>
+	/// New files only: a file this session created may be edited again, one that was already there may
+	/// not. Adding tests cannot be done by changing the tests that exist, and refusing the attempt is the
+	/// only guarantee that none was weakened, skipped or deleted along the way.
+	/// </summary>
+	private AiToolResult? RefuseExistingFile(string relativePath)
+	{
+		var existed = File.Exists(Path.Combine(_root, relativePath))
+			&& !(_originals.TryGetValue(relativePath, out var original) && original is null);
+
+		return newFilesOnly && existed
+			? Error($"'{relativePath}' already exists, and in this session existing files are read-only. "
+				+ "Create a new file with a different name instead; do not edit this one.")
+			: null;
 	}
 
 	/// <summary>
@@ -312,18 +319,7 @@ public sealed class AiFixToolbox(
 			switch (glob[i])
 			{
 				case '*' when i + 1 < glob.Length && glob[i + 1] == '*':
-					// "**/" is any number of folders, including none; a bare "**" is anything.
-					if (i + 2 < glob.Length && glob[i + 2] == '/')
-					{
-						builder.Append("(.*/)?");
-						i += 2;
-					}
-					else
-					{
-						builder.Append(".*");
-						i++;
-					}
-
+					i += AppendDoubleStar(builder, glob, i);
 					break;
 				case '*':
 					builder.Append("[^/]*");
@@ -340,6 +336,23 @@ public sealed class AiFixToolbox(
 		}
 
 		return new Regex(builder.Append('$').ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+	}
+
+	/// <summary>
+	/// Appends the pattern for a "**" at <paramref name="index"/>, and returns how many characters beyond
+	/// the one the caller steps over it also consumed.
+	/// </summary>
+	private static int AppendDoubleStar(StringBuilder builder, string glob, int index)
+	{
+		// "**/" is any number of folders, including none; a bare "**" is anything.
+		if (index + 2 < glob.Length && glob[index + 2] == '/')
+		{
+			builder.Append("(.*/)?");
+			return 2;
+		}
+
+		builder.Append(".*");
+		return 1;
 	}
 
 	private async Task<AiToolResult> ReadFileAsync(AiToolCall call, CancellationToken cancellationToken)
@@ -385,21 +398,13 @@ public sealed class AiFixToolbox(
 			return refused;
 		}
 
-		if (!call.Arguments.TryGetValue("old_text", out var oldText) || oldText.Length == 0)
+		if (CheckReplaceArguments(call, relativePath, fullPath) is { } invalid)
 		{
-			return Error("replace_in_file needs an 'old_text' argument: the exact existing text to replace.");
+			return invalid;
 		}
 
-		if (!call.Arguments.TryGetValue("new_text", out var newText))
-		{
-			return Error("replace_in_file needs a 'new_text' argument: what to put in its place.");
-		}
-
-		if (!File.Exists(fullPath))
-		{
-			return Error($"There is no file at '{relativePath}'. Use write_file to create a new file.");
-		}
-
+		var oldText = call.Arguments["old_text"];
+		var newText = call.Arguments["new_text"];
 		var content = await File.ReadAllTextAsync(fullPath, cancellationToken).ConfigureAwait(false);
 
 		// A file with CRLF line endings holds "\r\n" where the model, which only ever sees and emits "\n",
@@ -411,18 +416,9 @@ public sealed class AiFixToolbox(
 
 		var first = content.IndexOf(search, StringComparison.Ordinal);
 
-		if (first < 0)
+		if (CheckSingleMatch(content, search, first, relativePath) is { } ambiguous)
 		{
-			return Error(
-				$"old_text was not found in '{relativePath}'. It must match the file exactly, including "
-				+ "whitespace. Use read_file to copy the text exactly, or use write_file to replace the whole file.");
-		}
-
-		if (content.IndexOf(search, first + search.Length, StringComparison.Ordinal) >= 0)
-		{
-			return Error(
-				$"old_text appears more than once in '{relativePath}'. Include more surrounding lines so it "
-				+ "matches exactly one place.");
+			return ambiguous;
 		}
 
 		Remember(relativePath, fullPath);
@@ -435,6 +431,45 @@ public sealed class AiFixToolbox(
 		_filesWritten.Add(relativePath);
 
 		return new AiToolResult(await WithWriteFeedbackAsync($"Replaced the text in {relativePath}.", relativePath, cancellationToken).ConfigureAwait(false));
+	}
+
+	/// <summary>
+	/// The error for a replace that is missing an argument or names a file that is not there, or null.
+	/// </summary>
+	private static AiToolResult? CheckReplaceArguments(AiToolCall call, string relativePath, string fullPath)
+	{
+		if (!call.Arguments.TryGetValue("old_text", out var oldText) || oldText.Length == 0)
+		{
+			return Error("replace_in_file needs an 'old_text' argument: the exact existing text to replace.");
+		}
+
+		if (!call.Arguments.ContainsKey("new_text"))
+		{
+			return Error("replace_in_file needs a 'new_text' argument: what to put in its place.");
+		}
+
+		return File.Exists(fullPath)
+			? null
+			: Error($"There is no file at '{relativePath}'. Use write_file to create a new file.");
+	}
+
+	/// <summary>
+	/// The error unless the text to replace appears exactly once, or null when it does.
+	/// </summary>
+	private static AiToolResult? CheckSingleMatch(string content, string search, int first, string relativePath)
+	{
+		if (first < 0)
+		{
+			return Error(
+				$"old_text was not found in '{relativePath}'. It must match the file exactly, including "
+				+ "whitespace. Use read_file to copy the text exactly, or use write_file to replace the whole file.");
+		}
+
+		return content.IndexOf(search, first + search.Length, StringComparison.Ordinal) >= 0
+			? Error(
+				$"old_text appears more than once in '{relativePath}'. Include more surrounding lines so it "
+				+ "matches exactly one place.")
+			: null;
 	}
 
 	private async Task<AiToolResult> WriteFileAsync(AiToolCall call, CancellationToken cancellationToken)

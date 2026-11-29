@@ -59,7 +59,7 @@ public sealed class SolutionItemsRemediation : DataDrivenRemediation
 		var data = result.Advisory.Data;
 		if (string.IsNullOrWhiteSpace(FindSlnx(localPath, data)))
 		{
-			onOutput?.Invoke($"⏭️ [{result.RuleId}] No .slnx file found — cannot add entries.");
+			RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] No .slnx file found — cannot add entries.");
 			return;
 		}
 
@@ -78,7 +78,7 @@ public sealed class SolutionItemsRemediation : DataDrivenRemediation
 		var slnxRelativePath = FindSlnx(localPath, data);
 		if (string.IsNullOrWhiteSpace(slnxRelativePath))
 		{
-			onOutput?.Invoke($"⏭️ [{result.RuleId}] No .slnx file found — cannot add entries.");
+			RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] No .slnx file found — cannot add entries.");
 			return;
 		}
 
@@ -90,7 +90,7 @@ public sealed class SolutionItemsRemediation : DataDrivenRemediation
 		var slnxFullPath = RemediationHelpers.ResolvePath(localPath, slnxRelativePath);
 		if (!File.Exists(slnxFullPath))
 		{
-			onOutput?.Invoke($"⏭️ [{result.RuleId}] {slnxRelativePath} does not exist — cannot add entries.");
+			RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] {slnxRelativePath} does not exist — cannot add entries.");
 			return;
 		}
 
@@ -99,7 +99,7 @@ public sealed class SolutionItemsRemediation : DataDrivenRemediation
 			var missingFiles = FindMissingStandardFiles(localPath, slnxFullPath);
 			if (missingFiles.Length == 0)
 			{
-				onOutput?.Invoke($"⏭️ [{result.RuleId}] All standard files already in Solution Items.");
+				RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] All standard files already in Solution Items.");
 				return;
 			}
 
@@ -107,7 +107,7 @@ public sealed class SolutionItemsRemediation : DataDrivenRemediation
 		}
 		catch (Exception ex)
 		{
-			onOutput?.Invoke($"❌ [{result.RuleId}] Failed to scan {slnxRelativePath}: {ex.Message}");
+			RemediationHelpers.Say(onOutput, $"❌ [{result.RuleId}] Failed to scan {slnxRelativePath}: {ex.Message}");
 		}
 	}
 

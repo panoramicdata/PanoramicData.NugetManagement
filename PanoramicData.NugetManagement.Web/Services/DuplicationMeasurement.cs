@@ -239,7 +239,32 @@ public static class DuplicationMeasurement
 	{
 		var tokens = new List<string>();
 		var lines = new List<int>();
+		var lineStarts = LineStarts(source);
+		var directives = new DirectiveFilter();
 
+		foreach (Match match in _token.Matches(source))
+		{
+			var value = match.Value;
+
+			if (IsComment(value) || directives.Skips(value))
+			{
+				continue;
+			}
+
+			var line = lineStarts.BinarySearch(match.Index);
+			line = line >= 0 ? line : ~line - 1;
+
+			// What a literal says is not part of the shape of the code. Four REST interfaces that declare the same
+			// methods and differ only in their route strings are one repeated block, and Codacy reads them so.
+			tokens.Add(IsLiteral(value) ? "\"\"" : value);
+			lines.Add(line + 1);
+		}
+
+		return new FileTokens(relativePath, [.. tokens], [.. lines]);
+	}
+
+	private static List<int> LineStarts(string source)
+	{
 		var lineStarts = new List<int> { 0 };
 		for (var i = 0; i < source.Length; i++)
 		{
@@ -249,52 +274,53 @@ public static class DuplicationMeasurement
 			}
 		}
 
-		// Set while skipping a directive, to what ends it: a using ends at its semicolon, and a namespace at
-		// its semicolon or, when it is block-scoped, at the brace that opens it.
-		var skipUntilSemicolon = false;
-		var endsAtBrace = false;
-		var previous = string.Empty;
+		return lineStarts;
+	}
 
-		foreach (Match match in _token.Matches(source))
+	private static bool IsComment(string value)
+		=> value.StartsWith("//", StringComparison.Ordinal) || value.StartsWith("/*", StringComparison.Ordinal);
+
+	private static bool IsLiteral(string value)
+		=> value[0] == '"' || value[0] == '\''
+			|| value.StartsWith("@\"", StringComparison.Ordinal)
+			|| value.StartsWith("$\"", StringComparison.Ordinal);
+
+	/// <summary>
+	/// Recognises the tokens of using and namespace directives, which are left out of the comparison.
+	/// </summary>
+	/// <remarks>
+	/// Set while skipping a directive, to what ends it: a using ends at its semicolon, and a namespace at
+	/// its semicolon or, when it is block-scoped, at the brace that opens it.
+	/// </remarks>
+	private sealed class DirectiveFilter
+	{
+		private bool _skipUntilSemicolon;
+		private bool _endsAtBrace;
+		private string _previous = string.Empty;
+
+		public bool Skips(string value)
 		{
-			var value = match.Value;
+			var skip = false;
 
-			if (value.StartsWith("//", StringComparison.Ordinal) || value.StartsWith("/*", StringComparison.Ordinal))
+			if (_skipUntilSemicolon)
 			{
-				continue;
+				_skipUntilSemicolon = !(value == ";" || (_endsAtBrace && value == "{"));
+				skip = true;
+			}
+			else if (StartsDirective(value))
+			{
+				_skipUntilSemicolon = true;
+				_endsAtBrace = value == "namespace";
+				skip = true;
 			}
 
-			if (skipUntilSemicolon)
-			{
-				skipUntilSemicolon = !(value == ";" || (endsAtBrace && value == "{"));
-				previous = value;
-				continue;
-			}
-
-			// A directive starts a statement; "using (" and "using var" later in a method do not.
-			if ((value == "using" || value == "namespace") && previous is "" or ";" or "}" or "{")
-			{
-				skipUntilSemicolon = true;
-				endsAtBrace = value == "namespace";
-				previous = value;
-				continue;
-			}
-
-			var line = lineStarts.BinarySearch(match.Index);
-			line = line >= 0 ? line : ~line - 1;
-
-			// What a literal says is not part of the shape of the code. Four REST interfaces that declare the same
-			// methods and differ only in their route strings are one repeated block, and Codacy reads them so.
-			var isLiteral = value[0] == '"' || value[0] == '\''
-				|| value.StartsWith("@\"", StringComparison.Ordinal)
-				|| value.StartsWith("$\"", StringComparison.Ordinal);
-
-			tokens.Add(isLiteral ? "\"\"" : value);
-			lines.Add(line + 1);
-			previous = value;
+			_previous = value;
+			return skip;
 		}
 
-		return new FileTokens(relativePath, [.. tokens], [.. lines]);
+		// A directive starts a statement; "using (" and "using var" later in a method do not.
+		private bool StartsDirective(string value)
+			=> (value == "using" || value == "namespace") && _previous is "" or ";" or "}" or "{";
 	}
 
 	private static long[] WindowHashes(string[] tokens, int window)

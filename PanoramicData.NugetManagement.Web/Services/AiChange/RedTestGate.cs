@@ -35,28 +35,14 @@ public static partial class RedTestGate
 	{
 		if (unfixed.Passed)
 		{
-			return new RedTestVerdict(
-				false,
+			return Reject(
 				"The test passes on the unfixed code, so it does not reproduce the report. "
 					+ "Change it so it fails while the bug is present.");
 		}
 
-		if (unfixed.Output.Contains("error CS", StringComparison.Ordinal)
-			|| unfixed.Output.Contains("Build FAILED", StringComparison.OrdinalIgnoreCase))
+		if (FindRunProblem(unfixed.Output) is { } problem)
 		{
-			return new RedTestVerdict(
-				false,
-				"The test does not compile, which fails for every bug and proves none. "
-					+ $"Fix the compile errors first:\n{unfixed.Output}");
-		}
-
-		if (unfixed.Output.Contains("Zero tests ran", StringComparison.OrdinalIgnoreCase)
-			|| unfixed.Output.Contains("total: 0", StringComparison.OrdinalIgnoreCase))
-		{
-			return new RedTestVerdict(
-				false,
-				"The run found no tests, so nothing was reproduced. Check the test is in the test "
-					+ "project and that its name matches the filter.");
+			return Reject(problem);
 		}
 
 		var total = ReadCount(TotalPattern(), unfixed.Output);
@@ -64,8 +50,7 @@ public static partial class RedTestGate
 
 		if (total is null || failed is null)
 		{
-			return new RedTestVerdict(
-				false,
+			return Reject(
 				"The run's summary (how many tests ran and how many failed) could not be read, so there is "
 					+ "no evidence the new test failed on its own. Run only your new test.");
 		}
@@ -75,13 +60,36 @@ public static partial class RedTestGate
 		// would confirm "red" on a failure the new test had nothing to do with.
 		if (failed.Value != total.Value)
 		{
-			return new RedTestVerdict(
-				false,
+			return Reject(
 				$"Your filter matched {total.Value} tests and only {failed.Value} failed, so it also selects other tests. "
 					+ "Narrow it to select only your new test.");
 		}
 
 		return new RedTestVerdict(true, "The test fails on the unfixed code.");
+	}
+
+	private static RedTestVerdict Reject(string reason) => new(false, reason);
+
+	/// <summary>
+	/// Why a failing run is no evidence at all: it did not compile, or it ran nothing. Null otherwise.
+	/// </summary>
+	private static string? FindRunProblem(string output)
+	{
+		if (output.Contains("error CS", StringComparison.Ordinal)
+			|| output.Contains("Build FAILED", StringComparison.OrdinalIgnoreCase))
+		{
+			return "The test does not compile, which fails for every bug and proves none. "
+				+ $"Fix the compile errors first:\n{output}";
+		}
+
+		if (output.Contains("Zero tests ran", StringComparison.OrdinalIgnoreCase)
+			|| output.Contains("total: 0", StringComparison.OrdinalIgnoreCase))
+		{
+			return "The run found no tests, so nothing was reproduced. Check the test is in the test "
+				+ "project and that its name matches the filter.";
+		}
+
+		return null;
 	}
 
 	[GeneratedRegex(@"total:\s*(?<n>\d+)", RegexOptions.IgnoreCase)]

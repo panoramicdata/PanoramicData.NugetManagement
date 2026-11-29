@@ -131,63 +131,80 @@ public sealed class CloneChangeReader
 	{
 		try
 		{
-			byte[] modified = [];
-			var diskPath = System.IO.Path.Combine(clonePath, file.Path);
-			if (file.Kind != ChangeKind.Deleted && File.Exists(diskPath))
+			var (modified, problem) = ReadModifiedSide(clonePath, file);
+			if (problem is not null)
 			{
-				var length = new FileInfo(diskPath).Length;
-				if (length > MaxBytes)
-				{
-					return NotDiffable($"file too large ({length} bytes)");
-				}
-
-				modified = File.ReadAllBytes(diskPath);
+				return problem;
 			}
 
-			byte[] original = [];
-			if (file.Kind != ChangeKind.Added)
-			{
-				var spec = $"HEAD:{file.OriginalPath ?? file.Path}";
-				var sizeBytes = RunGitBytes(clonePath, "cat-file", "-s", spec);
-				if (sizeBytes is null || !long.TryParse(Encoding.ASCII.GetString(sizeBytes).Trim(), out var size))
-				{
-					return NotDiffable(CouldNotRead);
-				}
+			(var original, problem) = ReadOriginalSide(clonePath, file);
 
-				if (size > MaxBytes)
-				{
-					return NotDiffable($"file too large ({size} bytes)");
-				}
-
-				// --filters gives the working-tree form (eol/smudge applied), so it lines up with the disk side.
-				var filtered = RunGitBytes(clonePath, "cat-file", "--filters", spec);
-				if (filtered is null)
-				{
-					return NotDiffable(CouldNotRead);
-				}
-
-				original = filtered;
-			}
-
-			foreach (var side in new[] { modified, original })
-			{
-				if (side.Length > MaxBytes)
-				{
-					return NotDiffable($"file too large ({side.Length} bytes)");
-				}
-
-				if (Array.IndexOf(side, (byte)0) >= 0)
-				{
-					return NotDiffable($"binary file ({side.Length} bytes)");
-				}
-			}
-
-			return new FilePair(Encoding.UTF8.GetString(original), Encoding.UTF8.GetString(modified), null);
+			return problem ?? BuildPair(original, modified);
 		}
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
 		{
 			return NotDiffable(CouldNotRead);
 		}
+	}
+
+	private static (byte[] Bytes, FilePair? Problem) ReadModifiedSide(string clonePath, ChangedFile file)
+	{
+		var diskPath = System.IO.Path.Combine(clonePath, file.Path);
+		if (file.Kind == ChangeKind.Deleted || !File.Exists(diskPath))
+		{
+			return ([], null);
+		}
+
+		var length = new FileInfo(diskPath).Length;
+
+		return length > MaxBytes
+			? ([], NotDiffable($"file too large ({length} bytes)"))
+			: (File.ReadAllBytes(diskPath), null);
+	}
+
+	private (byte[] Bytes, FilePair? Problem) ReadOriginalSide(string clonePath, ChangedFile file)
+	{
+		if (file.Kind == ChangeKind.Added)
+		{
+			return ([], null);
+		}
+
+		var spec = $"HEAD:{file.OriginalPath ?? file.Path}";
+		var sizeBytes = RunGitBytes(clonePath, "cat-file", "-s", spec);
+		if (sizeBytes is null || !long.TryParse(Encoding.ASCII.GetString(sizeBytes).Trim(), out var size))
+		{
+			return ([], NotDiffable(CouldNotRead));
+		}
+
+		if (size > MaxBytes)
+		{
+			return ([], NotDiffable($"file too large ({size} bytes)"));
+		}
+
+		// --filters gives the working-tree form (eol/smudge applied), so it lines up with the disk side.
+		var filtered = RunGitBytes(clonePath, "cat-file", "--filters", spec);
+
+		return filtered is null
+			? ([], NotDiffable(CouldNotRead))
+			: (filtered, null);
+	}
+
+	private static FilePair BuildPair(byte[] original, byte[] modified)
+	{
+		foreach (var side in new[] { modified, original })
+		{
+			if (side.Length > MaxBytes)
+			{
+				return NotDiffable($"file too large ({side.Length} bytes)");
+			}
+
+			if (Array.IndexOf(side, (byte)0) >= 0)
+			{
+				return NotDiffable($"binary file ({side.Length} bytes)");
+			}
+		}
+
+		return new FilePair(Encoding.UTF8.GetString(original), Encoding.UTF8.GetString(modified), null);
 	}
 
 	private static FilePair NotDiffable(string reason) => new(string.Empty, string.Empty, reason);
@@ -214,14 +231,16 @@ public sealed class CloneChangeReader
 				continue;
 			}
 
-			var kind = status == "??" || status.Contains('A', StringComparison.Ordinal) ? ChangeKind.Added
-				: status.Contains('D', StringComparison.Ordinal) ? ChangeKind.Deleted
-				: ChangeKind.Modified;
-			changes.Add(new ChangedFile(path, kind));
+			changes.Add(new ChangedFile(path, KindOf(status)));
 		}
 
 		return changes;
 	}
+
+	private static ChangeKind KindOf(string status)
+		=> status == "??" || status.Contains('A', StringComparison.Ordinal) ? ChangeKind.Added
+			: status.Contains('D', StringComparison.Ordinal) ? ChangeKind.Deleted
+			: ChangeKind.Modified;
 
 	private string? RunGit(string directory, params string[] args)
 	{
