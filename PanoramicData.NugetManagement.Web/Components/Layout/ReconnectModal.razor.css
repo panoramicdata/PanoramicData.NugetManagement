@@ -7,6 +7,12 @@
     display: none;
 }
 
+.components-rejoining-animation {
+    position: relative;
+    width: 80px;
+    height: 80px;
+}
+
 #components-reconnect-modal.components-reconnect-show .components-reconnect-first-attempt-visible,
 #components-reconnect-modal.components-reconnect-show .components-rejoining-animation,
 #components-reconnect-modal.components-reconnect-paused .components-pause-visible,
@@ -133,12 +139,6 @@
     #components-reconnect-modal button:active {
         background-color: var(--accent, #4fc3f7);
     }
-
-.components-rejoining-animation {
-    position: relative;
-    width: 80px;
-    height: 80px;
-}
 
     .components-rejoining-animation div {
         position: absolute;
