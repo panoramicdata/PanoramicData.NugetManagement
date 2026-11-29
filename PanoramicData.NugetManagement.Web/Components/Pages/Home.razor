@@ -1132,14 +1132,14 @@ else
 
 		_isAuthenticated = true;
 		Lanes.Changed += OnLanesChanged;
-		Runner.ItemCompleted += OnItemCompleted;
+		_completionSubscription = Runner.SubscribeToCompletions(OnItemCompleted);
 		_laneChangeDebounce.Elapsed += OnLaneChangeDebounceElapsed;
 		// Work restored from a previous run may already be executing by the time this circuit opens,
 		// so the flags start from a real snapshot rather than from "nothing running" until the first
 		// change arrives.
 		RefreshLaneFlagsSnapshot();
-		RegressionGuard.StatusesChanged += OnGuardStatusesChanged;
-		LogSink.LineWritten += OnLogLineWritten;
+		_guardSubscription = RegressionGuard.SubscribeToStatusChanges(OnGuardStatusesChanged);
+		_logSubscription = LogSink.Subscribe(OnLogLineWritten);
 		_userName = httpContext.User.Identity.Name ?? "User";
 		_organizationName = SettingsOptions.Value.NuGetOrganization;
 		_accessToken = await httpContext.GetTokenAsync("access_token");
@@ -6364,6 +6364,10 @@ else
 	/// </summary>
 	private readonly System.Timers.Timer _laneChangeDebounce = new(250) { AutoReset = false };
 
+	private IDisposable? _completionSubscription;
+	private IDisposable? _guardSubscription;
+	private IDisposable? _logSubscription;
+
 	/// <summary>
 	/// Whether this circuit has been disposed. Read by handlers that the lane service may still call
 	/// after <see cref="Dispose"/> has run, because an event raise captures its subscribers first.
@@ -7568,9 +7572,9 @@ else
 		// Work itself now belongs to the application, not this circuit: closing the tab must not
 		// cancel a lane, only stop this circuit listening to it.
 		Lanes.Changed -= OnLanesChanged;
-		Runner.ItemCompleted -= OnItemCompleted;
-		RegressionGuard.StatusesChanged -= OnGuardStatusesChanged;
-		LogSink.LineWritten -= OnLogLineWritten;
+		_completionSubscription?.Dispose();
+		_guardSubscription?.Dispose();
+		_logSubscription?.Dispose();
 		_laneChangeDebounce.Elapsed -= OnLaneChangeDebounceElapsed;
 		_laneChangeDebounce.Dispose();
 		_autoRefreshTimer?.Dispose();

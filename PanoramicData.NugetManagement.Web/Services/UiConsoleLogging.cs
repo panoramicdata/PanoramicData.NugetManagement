@@ -45,13 +45,16 @@ public sealed record UiConsoleLogEntry(string? NodeKey, LogLevel Level, string M
 /// </remarks>
 public sealed class UiConsoleLogSink
 {
-	/// <summary>Raised for every log line that passes the provider's filter.</summary>
-	public event Action<UiConsoleLogEntry>? LineWritten;
+	private readonly Subscribers<UiConsoleLogEntry> _subscribers = new();
+
+	/// <summary>Calls <paramref name="handler"/> for every log line that passes the provider's filter.</summary>
+	/// <returns>Dispose to stop listening.</returns>
+	public IDisposable Subscribe(Action<UiConsoleLogEntry> handler) => _subscribers.Add(handler);
 
 	/// <summary>True when at least one console is listening, so the provider can skip formatting.</summary>
-	public bool HasSubscribers => LineWritten is not null;
+	public bool HasSubscribers => _subscribers.Any;
 
-	internal void Write(UiConsoleLogEntry entry) => LineWritten?.Invoke(entry);
+	internal void Write(UiConsoleLogEntry entry) => _subscribers.Notify(entry);
 }
 
 /// <summary>
