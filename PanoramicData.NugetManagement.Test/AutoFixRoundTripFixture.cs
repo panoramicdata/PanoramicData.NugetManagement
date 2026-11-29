@@ -73,7 +73,13 @@ public abstract class AutoFixRoundTripFixture(ITestOutputHelper output) : TestWi
 	/// Builds a context from an explicit set of files, writing them to the working copy unless the
 	/// caller is re-assessing content it has just read back out of it.
 	/// </summary>
-	protected RepositoryContext FilesContext(Dictionary<string, string> files, bool write = true)
+	protected RepositoryContext FilesContext(Dictionary<string, string> files)
+		=> FilesContext(files, true);
+
+	/// <summary>
+	/// Builds a context from an explicit set of files, writing them to the working copy only when asked to.
+	/// </summary>
+	protected RepositoryContext FilesContext(Dictionary<string, string> files, bool write)
 	{
 		if (write)
 		{
@@ -141,7 +147,13 @@ public abstract class AutoFixRoundTripFixture(ITestOutputHelper output) : TestWi
 	/// <summary>
 	/// Builds a context for a repository whose only interesting file is the CI workflow.
 	/// </summary>
-	protected RepositoryContext Context(string workflow, bool write = true)
+	protected RepositoryContext Context(string workflow)
+		=> Context(workflow, true);
+
+	/// <summary>
+	/// Builds a context holding one workflow, writing it to the working copy only when asked to.
+	/// </summary>
+	protected RepositoryContext Context(string workflow, bool write)
 	{
 		if (write)
 		{

@@ -48,12 +48,12 @@ public class PackageDashboardDataProvider : DataProviderBase<RepositoryDashboard
 		return Task.FromResult(new DataResponse<RepositoryDashboardRow>(items, totalCount));
 	}
 
-	private static IQueryable<RepositoryDashboardRow> Search(IQueryable<RepositoryDashboardRow> query, string search)
+	private static IQueryable<RepositoryDashboardRow> Search(IQueryable<RepositoryDashboardRow> query, string text)
 		=> query.Where(r =>
-			r.RepositoryFullName.Contains(search, StringComparison.OrdinalIgnoreCase)
+			r.RepositoryFullName.Contains(text, StringComparison.OrdinalIgnoreCase)
 			|| r.Packages.Any(p =>
-				p.PackageId.Contains(search, StringComparison.OrdinalIgnoreCase)
-				|| (p.LatestVersion != null && p.LatestVersion.Contains(search, StringComparison.OrdinalIgnoreCase))));
+				p.PackageId.Contains(text, StringComparison.OrdinalIgnoreCase)
+				|| (p.LatestVersion != null && p.LatestVersion.Contains(text, StringComparison.OrdinalIgnoreCase))));
 
 	private static IQueryable<RepositoryDashboardRow> Page(IQueryable<RepositoryDashboardRow> query, int? skip, int? take)
 	{

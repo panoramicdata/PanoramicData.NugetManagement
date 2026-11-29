@@ -63,11 +63,11 @@ public class RuntimeSettingsService
 		"PanoramicData.NugetManagement",
 		"runtime-settings.json");
 
-	private T Read<T>(Func<RuntimeSettings, T> read)
+	private T Read<T>(Func<RuntimeSettings, T> selector)
 	{
 		lock (_lock)
 		{
-			return read(_runtimeSettings);
+			return selector(_runtimeSettings);
 		}
 	}
 

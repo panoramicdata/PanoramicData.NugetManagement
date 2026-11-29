@@ -124,11 +124,19 @@ public class NuGetVersionChecker
 	/// wiped or freshly cloned cache.
 	/// </remarks>
 	/// <param name="packageId">The NuGet package ID.</param>
+	/// <returns>The version and its publication date, or null when neither can be read.</returns>
+	public Task<(string Version, DateTimeOffset Published)?> GetLatestStableWithPublishedAsync(string packageId)
+		=> GetLatestStableWithPublishedAsync(packageId, CancellationToken.None);
+
+	/// <summary>
+	/// Gets the latest stable version of a package together with the date it was published.
+	/// </summary>
+	/// <param name="packageId">The NuGet package ID.</param>
 	/// <param name="cancellationToken">Cancellation token.</param>
 	/// <returns>The version and its publication date, or null when neither can be read.</returns>
 	public async Task<(string Version, DateTimeOffset Published)?> GetLatestStableWithPublishedAsync(
 		string packageId,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken)
 	{
 		try
 		{

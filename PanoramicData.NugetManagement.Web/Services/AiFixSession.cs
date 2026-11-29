@@ -95,7 +95,6 @@ public sealed class AiFixSession(
 	private string? _lastEvent;
 
 	/// <summary>What the model said when it last called <c>finish</c> in the current run.</summary>
-	private string? _finishText;
 
 	/// <summary>
 	/// Says where the session has got to, in one line, for the work pane and the tree.
@@ -241,8 +240,8 @@ public sealed class AiFixSession(
 		CancellationToken cancellationToken)
 	{
 		var conversation = new List<AiMessage> { new("user", request.Task) };
+		string? finishText = null;
 
-		_finishText = null;
 		_clock.Restart();
 
 		for (var attempt = 1; attempt <= options.MaxAttempts; attempt++)
@@ -263,10 +262,11 @@ public sealed class AiFixSession(
 
 			_attempt = attempt;
 
-			var finishedByModel = await RunAttemptAsync(conversation, request, attempt, cancellationToken)
+			var attemptFinish = await RunAttemptAsync(conversation, request, attempt, cancellationToken)
 				.ConfigureAwait(false);
+			finishText = attemptFinish ?? finishText;
 
-			var (check, elapsed) = await CheckRuleAsync(checkRuleAsync, attempt, finishedByModel, cancellationToken).ConfigureAwait(false);
+			var (check, elapsed) = await CheckRuleAsync(checkRuleAsync, attempt, attemptFinish is not null, cancellationToken).ConfigureAwait(false);
 
 			if (check.Passed)
 			{
@@ -277,7 +277,7 @@ public sealed class AiFixSession(
 						true,
 						attempt,
 						$"{request.RuleName} fixed on attempt {attempt.ToString(CultureInfo.InvariantCulture)}.",
-						_finishText));
+						finishText));
 			}
 
 			onOutput($"↻ {request.RuleId} still fails: {check.Message} (re-check {Seconds(elapsed)})");
@@ -298,14 +298,14 @@ public sealed class AiFixSession(
 	/// Re-evaluates the rule and logs the result, with how long that took.
 	/// </summary>
 	private async Task<(AiRuleCheck Check, TimeSpan Elapsed)> CheckRuleAsync(
-		Func<CancellationToken, Task<AiRuleCheck>> checkRuleAsync,
+		Func<CancellationToken, Task<AiRuleCheck>> evaluate,
 		int attempt,
 		bool finishedByModel,
 		CancellationToken cancellationToken)
 	{
 		ReportStatus("checking whether that fixed it");
 		var checkTimer = Stopwatch.StartNew();
-		var check = await checkRuleAsync(cancellationToken).ConfigureAwait(false);
+		var check = await evaluate(cancellationToken).ConfigureAwait(false);
 		checkTimer.Stop();
 
 		_log.Write("rule_check", new Dictionary<string, object?>
@@ -359,8 +359,8 @@ public sealed class AiFixSession(
 	/// <summary>
 	/// One attempt: turns of tool calls until the model finishes or the turn limit is reached.
 	/// </summary>
-	/// <returns>Whether the model called <c>finish</c>, as opposed to running out of turns.</returns>
-	private async Task<bool> RunAttemptAsync(
+	/// <returns>What the model said when it called <c>finish</c>, or null when it ran out of turns.</returns>
+	private async Task<string?> RunAttemptAsync(
 		List<AiMessage> conversation,
 		AiFixRequest request,
 		int attempt,
@@ -373,25 +373,25 @@ public sealed class AiFixSession(
 			if (OutOfTime)
 			{
 				onOutput("   ⏱ Time budget spent; checking the rule with what has been done.");
-				return false;
+				return null;
 			}
 
-			if (await TakeTurnAsync(conversation, request, attempt, turn + 1, cancellationToken).ConfigureAwait(false))
+			if (await TakeTurnAsync(conversation, request, attempt, turn + 1, cancellationToken).ConfigureAwait(false) is { } finishText)
 			{
-				return true;
+				return finishText;
 			}
 		}
 
 		onOutput($"   ⚠️ Turn limit reached without finishing; checking the rule anyway.");
 
-		return false;
+		return null;
 	}
 
 	/// <summary>
 	/// One turn: asks the model, then runs what it asked for.
 	/// </summary>
-	/// <returns>Whether the model called <c>finish</c> on this turn.</returns>
-	private async Task<bool> TakeTurnAsync(
+	/// <returns>What the model said if it called <c>finish</c> on this turn, otherwise null.</returns>
+	private async Task<string?> TakeTurnAsync(
 		List<AiMessage> conversation,
 		AiFixRequest request,
 		int attempt,
@@ -404,7 +404,7 @@ public sealed class AiFixSession(
 
 		if (await AskModelAsync(conversation, request, attempt, turnNumber, turnTimer, cancellationToken).ConfigureAwait(false) is not { } next)
 		{
-			return false;
+			return null;
 		}
 
 		turnTimer.Stop();
@@ -422,7 +422,7 @@ public sealed class AiFixSession(
 				"user",
 				"Do not explain. Call a tool. Use replace_in_file or write_file to make the change, then call finish."));
 
-			return false;
+			return null;
 		}
 
 		// The calls themselves, with their arguments, and not a sentence about them. Whatever the model
@@ -506,15 +506,15 @@ public sealed class AiFixSession(
 	/// <summary>
 	/// Runs each tool call the model made, in order, and answers it in the conversation.
 	/// </summary>
-	/// <returns>Whether one of them was <c>finish</c>.</returns>
-	private async Task<bool> RunToolCallsAsync(
+	/// <returns>What the <c>finish</c> call said, or null when none of them was <c>finish</c>.</returns>
+	private async Task<string?> RunToolCallsAsync(
 		List<AiMessage> conversation,
 		AiModelTurn next,
 		int attempt,
 		int turnNumber,
 		CancellationToken cancellationToken)
 	{
-		var finished = false;
+		string? finishText = null;
 
 		foreach (var call in next.ToolCalls)
 		{
@@ -549,12 +549,11 @@ public sealed class AiFixSession(
 
 			if (result.IsFinish)
 			{
-				finished = true;
-				_finishText = result.Content;
+				finishText = result.Content;
 			}
 		}
 
-		return finished;
+		return finishText;
 	}
 
 	/// <summary>
