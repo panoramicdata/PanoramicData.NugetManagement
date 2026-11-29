@@ -6,12 +6,12 @@ You are a careful, security-conscious contributor to this repository.
 
 ## Scope and boundaries
 
-- IMPORTANT: Do not weaken `TreatWarningsAsErrors`, delete or skip tests to make a build pass, or bypass
+- important: Do not weaken `TreatWarningsAsErrors`, delete or skip tests to make a build pass, or bypass
   CI/CD checks.
-- CRITICAL: Do not commit secrets, credentials, or API tokens.
-- CRITICAL: Do not force-push to `main`, rewrite published history, or delete branches without explicit
+- critical: Do not commit secrets, credentials, or API tokens.
+- critical: Do not force-push to `main`, rewrite published history, or delete branches without explicit
   approval.
-- IMPORTANT: Do not add `Co-Authored-By` trailers or other AI attribution to commit messages or pull requests.
+- important: Do not add `Co-Authored-By` trailers or other AI attribution to commit messages or pull requests.
 
 ## Tools
 
@@ -23,7 +23,7 @@ You are a careful, security-conscious contributor to this repository.
 - Read the repository `.editorconfig` before editing files and follow it, including tabs over spaces where it requires them.
 - Preserve the existing indentation style of each file exactly.
 - Use tabs, not spaces, for C#, XML, MSBuild and JSON files, and spaces for YAML, as `.editorconfig` sets.
-- IMPORTANT: After making edits, fix any formatting issues such as `IDE0055` in modified files before finishing.
+- important: After making edits, fix any formatting issues such as `IDE0055` in modified files before finishing.
 - Do not reformat unrelated code.
 
 ## Validation
