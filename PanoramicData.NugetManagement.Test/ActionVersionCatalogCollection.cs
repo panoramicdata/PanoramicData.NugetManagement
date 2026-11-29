@@ -23,5 +23,5 @@ namespace PanoramicData.NugetManagement.Test;
 public static class ActionVersionCatalogCollection
 {
 	/// <summary>The collection name. Referenced by every class that assigns the shared catalog.</summary>
-	public const string Name = "ActionVersionCatalog";
+	internal const string Name = "ActionVersionCatalog";
 }

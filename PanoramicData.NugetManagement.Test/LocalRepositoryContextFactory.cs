@@ -9,6 +9,16 @@ namespace PanoramicData.NugetManagement.Test;
 /// </summary>
 internal static class LocalRepositoryContextFactory
 {
+	private static readonly string[] _ignoredPrefixes = [".git/", "bin/", "obj/"];
+
+	private static readonly string[] _ignoredFolders = ["/bin/", "/obj/"];
+
+	// The common assessment-relevant files.
+	private static readonly string[] _readableSuffixes =
+	[
+		".csproj", ".props", ".yml", ".yaml", ".json", ".md", ".slnx", ".editorconfig", ".gitignore", ".ps1"
+	];
+
 	/// <summary>
 	/// Builds a RepositoryContext by scanning a local directory tree.
 	/// </summary>
@@ -36,28 +46,8 @@ internal static class LocalRepositoryContextFactory
 		var allFiles = Directory
 			.EnumerateFiles(rootPath, "*", SearchOption.AllDirectories)
 			.Select(f => Path.GetRelativePath(rootPath, f).Replace('\\', '/'))
-			.Where(f => !f.StartsWith(".git/", StringComparison.OrdinalIgnoreCase) &&
-						!f.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) &&
-						!f.StartsWith("obj/", StringComparison.OrdinalIgnoreCase) &&
-						!f.Contains("/bin/", StringComparison.OrdinalIgnoreCase) &&
-						!f.Contains("/obj/", StringComparison.OrdinalIgnoreCase) &&
-						!normalizedExcludedPrefixes.Any(prefix => f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+			.Where(f => !IsIgnored(f, normalizedExcludedPrefixes))
 			.ToList();
-
-		// Determine which files to read content for
-		var filesToRead = allFiles
-			.Where(ShouldReadContent)
-			.ToList();
-
-		var fileContents = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		foreach (var relativePath in filesToRead)
-		{
-			var fullPath = Path.Combine(rootPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
-			if (File.Exists(fullPath))
-			{
-				fileContents[relativePath] = File.ReadAllText(fullPath); // nosemgrep
-			}
-		}
 
 		var repoName = repoFullName.Contains('/') ? repoFullName.Split('/')[1] : repoFullName;
 		return new RepositoryContext
@@ -67,29 +57,33 @@ internal static class LocalRepositoryContextFactory
 			DefaultBranch = defaultBranch,
 			Options = repoOptions,
 			FilePaths = allFiles,
-			FileContents = fileContents
+
+			// Determine which files to read content for
+			FileContents = ReadContents(rootPath, allFiles.Where(ShouldReadContent))
 		};
 	}
 
-	private static bool ShouldReadContent(string path)
+	private static bool IsIgnored(string path, List<string> excludedPrefixes)
+		=> _ignoredPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+			|| _ignoredFolders.Any(folder => path.Contains(folder, StringComparison.OrdinalIgnoreCase))
+			|| excludedPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+	private static Dictionary<string, string> ReadContents(string rootPath, IEnumerable<string> relativePaths)
 	{
-		// Read common assessment-relevant files
-		if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".props", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".editorconfig", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".gitignore", StringComparison.OrdinalIgnoreCase) ||
-			path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
+		var fileContents = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var relativePath in relativePaths)
 		{
-			return true;
+			var fullPath = Path.Combine(rootPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+			if (File.Exists(fullPath))
+			{
+				fileContents[relativePath] = File.ReadAllText(fullPath); // nosemgrep
+			}
 		}
 
-		// Read specific files by name
-		var fileName = Path.GetFileName(path);
-		return fileName.Equals("LICENSE", StringComparison.OrdinalIgnoreCase);
+		return fileContents;
 	}
+
+	private static bool ShouldReadContent(string path)
+		=> _readableSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+			|| Path.GetFileName(path).Equals("LICENSE", StringComparison.OrdinalIgnoreCase);
 }

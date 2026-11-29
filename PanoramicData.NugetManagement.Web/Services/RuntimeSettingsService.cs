@@ -63,19 +63,18 @@ public class RuntimeSettingsService
 		"PanoramicData.NugetManagement",
 		"runtime-settings.json");
 
+	private T Read<T>(Func<RuntimeSettings, T> read)
+	{
+		lock (_lock)
+		{
+			return read(_runtimeSettings);
+		}
+	}
+
 	/// <summary>
 	/// Gets the effective LocalReposRoot: runtime override first, then AppSettings, then null.
 	/// </summary>
-	public string? LocalReposRoot
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.LocalReposRoot ?? _appSettings.LocalReposRoot;
-			}
-		}
-	}
+	public string? LocalReposRoot => Read(s => s.LocalReposRoot ?? _appSettings.LocalReposRoot);
 
 	/// <summary>
 	/// Sets the LocalReposRoot at runtime and persists to disk.
@@ -99,30 +98,12 @@ public class RuntimeSettingsService
 	/// <summary>
 	/// Gets the preferred IDE identifier, or null if none is set.
 	/// </summary>
-	public string? PreferredIdeId
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.PreferredIdeId;
-			}
-		}
-	}
+	public string? PreferredIdeId => Read(s => s.PreferredIdeId);
 
 	/// <summary>
 	/// Gets whether informational items should be included in the AI prompt.
 	/// </summary>
-	public bool IncludeInfoInAiPrompt
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.IncludeInfoInAiPrompt;
-			}
-		}
-	}
+	public bool IncludeInfoInAiPrompt => Read(s => s.IncludeInfoInAiPrompt);
 
 	/// <summary>
 	/// Sets whether informational items should be included in the AI prompt and persists to disk.
@@ -140,16 +121,7 @@ public class RuntimeSettingsService
 	/// <summary>
 	/// Gets whether Publish is offered for a repository that built but was never tested.
 	/// </summary>
-	public bool AllowPublishWithoutTests
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.AllowPublishWithoutTests;
-			}
-		}
-	}
+	public bool AllowPublishWithoutTests => Read(s => s.AllowPublishWithoutTests);
 
 	/// <summary>
 	/// Sets whether Publish is offered for a repository that built but was never tested, and persists
@@ -166,32 +138,14 @@ public class RuntimeSettingsService
 	}
 
 	/// <summary>How many repository lanes may run at once.</summary>
-	public int MaxConcurrentLanes
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return Math.Max(1, _runtimeSettings.MaxConcurrentLanes ?? 20);
-			}
-		}
-	}
+	public int MaxConcurrentLanes => Read(s => Math.Max(1, s.MaxConcurrentLanes ?? 20));
 
 	/// <summary>
 	/// The Ollama configuration, never null: an unconfigured installation gets defaults whose
 	/// <see cref="OllamaOptions.IsConfigured"/> is false, so callers ask that rather than checking for
 	/// null.
 	/// </summary>
-	public OllamaOptions Ollama
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.Ollama ?? new OllamaOptions();
-			}
-		}
-	}
+	public OllamaOptions Ollama => Read(s => s.Ollama ?? new OllamaOptions());
 
 	/// <summary>
 	/// Sets the Ollama configuration and persists it.
@@ -353,16 +307,7 @@ public class RuntimeSettingsService
 	/// <summary>
 	/// Every excluded repository, for callers that need the whole set at once.
 	/// </summary>
-	public IReadOnlySet<string> ExcludedRepositories
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return _runtimeSettings.ExcludedRepositories.ToHashSet(StringComparer.OrdinalIgnoreCase);
-			}
-		}
-	}
+	public IReadOnlySet<string> ExcludedRepositories => Read(s => s.ExcludedRepositories.ToHashSet(StringComparer.OrdinalIgnoreCase));
 
 	/// <summary>
 	/// Excludes a repository from governance, or brings it back, and persists the decision.
@@ -405,16 +350,7 @@ public class RuntimeSettingsService
 	/// <summary>
 	/// The application-wide licence default set on the settings page, or null to use configuration.
 	/// </summary>
-	public LicenseOverride? DefaultLicense
-	{
-		get
-		{
-			lock (_lock)
-			{
-				return Copy(_runtimeSettings.DefaultLicense);
-			}
-		}
-	}
+	public LicenseOverride? DefaultLicense => Read(s => Copy(s.DefaultLicense));
 
 	/// <summary>
 	/// Sets the application-wide licence default and persists it; blank clears it.

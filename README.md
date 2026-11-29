@@ -287,6 +287,22 @@ for the same repositories.
 
 Use `RuleRegistry.Rules` to enumerate all discovered rules at runtime.
 
+## Breaking changes
+
+These changes to the `PanoramicData.NugetManagement` library API come from removing optional
+parameters and `out` parameters, which Codacy reports as defects (S2360 and S3874).
+
+- Methods that had optional parameters now have overloads instead, so calls compile unchanged but
+  code built against the old signatures must be recompiled: `IssueCentricViewBuilder.Build`,
+  `IssuePathScreen.Screen` and `CombinedRemediationPromptBuilder.ForCategory`.
+- `NuGetVersionChecker.GetLatestStableVersionAsync`, `NuGetVersionChecker.IsLatestVersionAsync` and
+  the obsolete `RuleBase.Fail(string, string?)` no longer default their last parameter, so callers
+  must pass it.
+- `GitHubActionVersion.UsesAtLeast` returns a tuple of whether the floor is met and the highest major
+  version found, instead of using an `out` parameter.
+- `RuleBase.PackagingCheckApplies` returns a tuple of the result to return and the packable projects,
+  instead of using an `out` parameter.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

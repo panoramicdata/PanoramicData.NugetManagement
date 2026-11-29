@@ -201,47 +201,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 		var executors = CreateExecutors(out var cache);
 		var localPath = Path.Combine(_root, "panoramicdata", "does-not-exist");
 
-		cache.SetRows(
-		[
-			new RepositoryDashboardRow
-			{
-				RepositoryFullName = Repository,
-				Organization = "panoramicdata",
-				Packages = [new() { PackageId = "Does.Not.Exist", LatestVersion = "1.0.0" }],
-
-				// Exactly the cached state that produced the real failure: a path, and no clone at it.
-				IsClonedLocally = false,
-				LocalPath = localPath,
-				Assessment = new RepoAssessment
-				{
-					RepositoryFullName = Repository,
-					DefaultBranch = "main",
-					AssessedAtUtc = DateTimeOffset.UtcNow,
-					RuleResults =
-					[
-						new RuleResult
-						{
-							RuleId = "COM-01",
-							RuleName = "SECURITY.md exists",
-							Category = AssessmentCategory.CommunityHealth,
-							Severity = AssessmentSeverity.Warning,
-							Passed = false,
-							Message = "SECURITY.md not found at repository root.",
-							Advisory = new RuleAdvisory
-							{
-								Summary = "Create SECURITY.md.",
-								Detail = "Create SECURITY.md with the standard security policy content.",
-								Data = new()
-								{
-									["expected_path"] = "SECURITY.md",
-									["template_content"] = "# Security Policy\n"
-								}
-							}
-						}
-					]
-				}
-			}
-		]);
+		cache.SetRows([UnclonedRow(localPath)]);
 
 		var item = new WorkItem
 		{
@@ -260,6 +220,48 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 		Directory.Exists(localPath).Should().BeFalse(
 			"the remediation must not have created the directory either — an empty directory git can "
 			+ "still clone into is only luck, and the next rule in the fan-out would fill it");
+	}
+
+	private static RepositoryDashboardRow UnclonedRow(string localPath)
+	{
+		return new RepositoryDashboardRow
+		{
+			RepositoryFullName = Repository,
+			Organization = "panoramicdata",
+			Packages = [new() { PackageId = "Does.Not.Exist", LatestVersion = "1.0.0" }],
+
+			// Exactly the cached state that produced the real failure: a path, and no clone at it.
+			IsClonedLocally = false,
+			LocalPath = localPath,
+			Assessment = new RepoAssessment
+			{
+				RepositoryFullName = Repository,
+				DefaultBranch = "main",
+				AssessedAtUtc = DateTimeOffset.UtcNow,
+				RuleResults =
+				[
+					new RuleResult
+					{
+						RuleId = "COM-01",
+						RuleName = "SECURITY.md exists",
+						Category = AssessmentCategory.CommunityHealth,
+						Severity = AssessmentSeverity.Warning,
+						Passed = false,
+						Message = "SECURITY.md not found at repository root.",
+						Advisory = new RuleAdvisory
+						{
+							Summary = "Create SECURITY.md.",
+							Detail = "Create SECURITY.md with the standard security policy content.",
+							Data = new()
+							{
+								["expected_path"] = "SECURITY.md",
+								["template_content"] = "# Security Policy\n"
+							}
+						}
+					}
+				]
+			}
+		};
 	}
 
 	private WorkExecutors CreateExecutors(out DashboardCacheService cache)
