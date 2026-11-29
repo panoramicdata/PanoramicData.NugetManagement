@@ -43,7 +43,7 @@ public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
 		}
 
 		var floor = Services.ActionVersionCatalog.Default.GetFloorSpec("actions/setup-dotnet", Standards.LatestActionsSetupDotnetVersion);
-		var hasAction = GitHubActionVersion.UsesAtLeast(content, "actions/setup-dotnet", floor, out var used);
+		var (hasAction, used) = GitHubActionVersion.UsesAtLeast(content, "actions/setup-dotnet", floor);
 		if (used is not null)
 		{
 			Services.ActionVersionCatalog.Default.Observe("actions/setup-dotnet", used.Value, Standards.LatestActionsSetupDotnetVersion, context.FullName);
@@ -66,21 +66,28 @@ public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
 
 		AddRemediation(data, content, ciWorkflowPath, floor, hasAction, used, hasSdk, staleElsewhere);
 
-		var elsewhere = staleElsewhere.Count == 0
-			? string.Empty
-			: $" Other workflows still set up an older SDK, which cannot build the framework the projects target: {string.Join(", ", staleElsewhere)}.";
-
 		return Task.FromResult(Fail(
-			(hasAction && hasSdk
-				? "CI is on the latest SDK."
-				: $"CI does not use actions/setup-dotnet@{floor} or later with dotnet-version: '{Standards.LatestDotNetVersionSpecifier}'{(used is null ? "" : $" (found setup-dotnet@v{used})")}.")
-			+ elsewhere,
+			FailureMessage(hasAction && hasSdk, floor, used, staleElsewhere),
 			new RuleAdvisory
 			{
 				Summary = $"Update actions/setup-dotnet to {floor} or later and SDK",
 				Detail = $"Update to `uses: actions/setup-dotnet@{floor}` (or later) with `dotnet-version: {Standards.LatestDotNetVersionSpecifier}`.",
 				Data = data
 			}));
+	}
+
+	private static string FailureMessage(bool onLatestSdk, string floor, int? used, IReadOnlyList<string> staleElsewhere)
+	{
+		var elsewhere = staleElsewhere.Count == 0
+			? string.Empty
+			: $" Other workflows still set up an older SDK, which cannot build the framework the projects target: {string.Join(", ", staleElsewhere)}.";
+
+		var found = used is null ? string.Empty : $" (found setup-dotnet@v{used})";
+
+		return (onLatestSdk
+			? "CI is on the latest SDK."
+			: $"CI does not use actions/setup-dotnet@{floor} or later with dotnet-version: '{Standards.LatestDotNetVersionSpecifier}'{found}.")
+			+ elsewhere;
 	}
 
 	/// <summary>

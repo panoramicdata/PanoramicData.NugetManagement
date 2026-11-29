@@ -67,15 +67,11 @@ public class CodeCoverageCollectorRule : RuleBase
 				|| testProjectContents.Any(tp => ReferencesPackageDirectly(tp.Content, p, false)))
 			.ToArray();
 
-		var collectorMissing = usesCpm
-			? !pinnedInProps || !referencedInTestProject
-			: !referencedInTestProject;
+		var collectorMissing = IsCollectorMissing(usesCpm, pinnedInProps, referencedInTestProject);
 
 		if (!collectorMissing && deadPackages.Length == 0)
 		{
-			return Task.FromResult(Pass(usesCpm
-				? $"{Standards.CodeCoveragePackage} is pinned in Directory.Packages.props and referenced by a test project."
-				: $"{Standards.CodeCoveragePackage} is referenced by a test project."));
+			return Task.FromResult(Pass(PassMessage(usesCpm)));
 		}
 
 		var projectsWithDeadPackages = testProjectContents
@@ -87,6 +83,16 @@ public class CodeCoverageCollectorRule : RuleBase
 			CreateFailureMessage(usesCpm, pinnedInProps, referencedInTestProject, collectorMissing, deadPackages),
 			CreateAdvisory(testProjects, usesCpm, pinnedInProps, referencedInTestProject, deadPackages, projectsWithDeadPackages)));
 	}
+
+	private static bool IsCollectorMissing(bool usesCpm, bool pinnedInProps, bool referencedInTestProject)
+		=> usesCpm
+			? !pinnedInProps || !referencedInTestProject
+			: !referencedInTestProject;
+
+	private static string PassMessage(bool usesCpm)
+		=> usesCpm
+			? $"{Standards.CodeCoveragePackage} is pinned in Directory.Packages.props and referenced by a test project."
+			: $"{Standards.CodeCoveragePackage} is referenced by a test project.";
 
 	private static string CreateFailureMessage(
 		bool usesCpm,
@@ -130,37 +136,7 @@ public class CodeCoverageCollectorRule : RuleBase
 				: usesCpm
 					? $"Pin {Standards.CodeCoveragePackage} in Directory.Packages.props and reference it from a test project."
 					: $"Add {Standards.CodeCoveragePackage} to a test project so code coverage can be collected.",
-			Detail = $$"""
-				`coverlet.collector` is a VSTest data collector, and `coverlet.msbuild` hooks the VSTest
-				target. Neither runs under Microsoft.Testing.Platform, which is what `dotnet test` uses
-				on the .NET 10 SDK (see TST-06), so any coverlet configuration is inert. The failure is
-				quiet: `--collect:"XPlat Code Coverage"` does not error, it reports `Zero tests ran` with
-				exit code 5, which reads like a test filter problem rather than a dead collector. A
-				repository can look configured for coverage while collecting none of it.
-
-				Pin `{{Standards.CodeCoveragePackage}}` at `{{Standards.CodeCoverageVersion}}`, reference
-				it from each test project, and collect coverage with:
-
-				```
-				dotnet test --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
-				```
-
-				Settings move from a coverlet `.runsettings.json` to the Microsoft code coverage XML
-				format, passed with `--coverage-settings`:
-
-				| coverlet | Microsoft code coverage |
-				|---|---|
-				| `Include` / `Exclude` (`[Assembly]*`) | `ModulePaths` → `Include` / `Exclude` (regex on module path) |
-				| `ExcludeByAttribute` | `Attributes` → `Exclude` (fully-qualified attribute regex) |
-				| `ExcludeByFile` | `Sources` → `Exclude` |
-				| `Format: cobertura` | `--coverage-output-format cobertura` |
-
-				Port the attribute exclusions rather than treating them as optional: the Microsoft
-				collector includes generated code by default, where coverlet excluded it via
-				`ExcludeByAttribute`. On the repository this guidance came from, coverage read 82.9%
-				before the exclusions were ported and 86.9% after, so a naive migration silently changes
-				the reported figure.
-				""",
+			Detail = CoverageGuidance(),
 			Data = new()
 			{
 				["remediation_type"] = "ensure_code_coverage_setup",
@@ -213,29 +189,7 @@ public class CodeCoverageCollectorRule : RuleBase
 			new RuleAdvisory
 			{
 				Summary = $"Remove {Standards.CodeCoveragePackage} and restore {Standards.VsTestCodeCoveragePackage}, or migrate the tests to xunit.v3.",
-				Detail = $$"""
-					`{{Standards.CodeCoveragePackage}}` depends on `Microsoft.Testing.Platform`, so
-					referencing it is enough to put the platform in the dependency graph. The SDK then
-					selects it, xunit v2 has no entry point for it, and nothing is discoverable:
-
-					```
-					Not all tests from the test run selection could be discovered.
-					Make sure to build your test project.
-					```
-
-					Nothing else catches this. The test project still builds with 0 errors and 0 warnings,
-					and a CI job that does not assert a non-zero test count reports success.
-
-					Removing the `test.runner` key from global.json is not enough on its own, which is all
-					TST-06 can do: while this package remains it is still the only thing putting
-					`Microsoft.Testing.Platform` into `project.assets.json`, so the platform is still
-					selected.
-
-					On a repository still on VSTest, `{{Standards.VsTestCodeCoveragePackage}}` is the
-					collector that works. Take this package out and put that one back, or migrate the test
-					project to `xunit.v3` (TST-02), after which this package becomes required rather than
-					harmful.
-					""",
+				Detail = VsTestGuidance(),
 				Data = new()
 				{
 					// Deliberately the same remediation type as the forward case. That remediation is
@@ -303,4 +257,60 @@ public class CodeCoverageCollectorRule : RuleBase
 			return false;
 		}
 	}
+
+	private static string CoverageGuidance() => $$"""
+		`coverlet.collector` is a VSTest data collector, and `coverlet.msbuild` hooks the VSTest
+		target. Neither runs under Microsoft.Testing.Platform, which is what `dotnet test` uses
+		on the .NET 10 SDK (see TST-06), so any coverlet configuration is inert. The failure is
+		quiet: `--collect:"XPlat Code Coverage"` does not error, it reports `Zero tests ran` with
+		exit code 5, which reads like a test filter problem rather than a dead collector. A
+		repository can look configured for coverage while collecting none of it.
+
+		Pin `{{Standards.CodeCoveragePackage}}` at `{{Standards.CodeCoverageVersion}}`, reference
+		it from each test project, and collect coverage with:
+
+		```
+		dotnet test --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+		```
+
+		Settings move from a coverlet `.runsettings.json` to the Microsoft code coverage XML
+		format, passed with `--coverage-settings`:
+
+		| coverlet | Microsoft code coverage |
+		|---|---|
+		| `Include` / `Exclude` (`[Assembly]*`) | `ModulePaths` → `Include` / `Exclude` (regex on module path) |
+		| `ExcludeByAttribute` | `Attributes` → `Exclude` (fully-qualified attribute regex) |
+		| `ExcludeByFile` | `Sources` → `Exclude` |
+		| `Format: cobertura` | `--coverage-output-format cobertura` |
+
+		Port the attribute exclusions rather than treating them as optional: the Microsoft
+		collector includes generated code by default, where coverlet excluded it via
+		`ExcludeByAttribute`. On the repository this guidance came from, coverage read 82.9%
+		before the exclusions were ported and 86.9% after, so a naive migration silently changes
+		the reported figure.
+		""";
+
+	private static string VsTestGuidance() => $$"""
+		`{{Standards.CodeCoveragePackage}}` depends on `Microsoft.Testing.Platform`, so
+		referencing it is enough to put the platform in the dependency graph. The SDK then
+		selects it, xunit v2 has no entry point for it, and nothing is discoverable:
+
+		```
+		Not all tests from the test run selection could be discovered.
+		Make sure to build your test project.
+		```
+
+		Nothing else catches this. The test project still builds with 0 errors and 0 warnings,
+		and a CI job that does not assert a non-zero test count reports success.
+
+		Removing the `test.runner` key from global.json is not enough on its own, which is all
+		TST-06 can do: while this package remains it is still the only thing putting
+		`Microsoft.Testing.Platform` into `project.assets.json`, so the platform is still
+		selected.
+
+		On a repository still on VSTest, `{{Standards.VsTestCodeCoveragePackage}}` is the
+		collector that works. Take this package out and put that one back, or migrate the test
+		project to `xunit.v3` (TST-02), after which this package becomes required rather than
+		harmful.
+		""";
 }

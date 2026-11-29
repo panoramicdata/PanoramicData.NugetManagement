@@ -6290,7 +6290,7 @@ else
 	/// this replaced, where "queued" was true of nearly everything. Saying "Queued" regardless would
 	/// describe every click as a wait even when there was none.
 	/// </remarks>
-	/// <param name="item">The item <see cref="WorkLaneService.Enqueue"/> returned, or null if it folded.</param>
+	/// <param name="item">The item <see cref="WorkLaneService.Enqueue(string, WorkDescriptor, string, WorkflowStep?, string?, bool, bool)"/> returned, or null if it folded.</param>
 	/// <param name="title">The title it was queued under.</param>
 	private string DescribeQueued(WorkItem? item, string title)
 	{

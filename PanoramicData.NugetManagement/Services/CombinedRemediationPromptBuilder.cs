@@ -56,53 +56,7 @@ public static class CombinedRemediationPromptBuilder
 
 		foreach (var issue in analysed)
 		{
-			var analysis = issue.Analysis!;
-
-			sb.AppendLine("---");
-			sb.AppendLine();
-			sb.AppendLine($"## #{issue.Number} — {analysis.Action} ({analysis.Confidence} confidence)");
-			sb.AppendLine();
-			sb.AppendLine($"**Waiting:** {(int)(DateTimeOffset.UtcNow - issue.ClockStartUtc).TotalDays} day(s)");
-			sb.AppendLine($"**Link:** {issue.HtmlUrl}");
-			sb.AppendLine();
-			sb.AppendLine($"**What the analysis concluded:** {analysis.Reasoning}");
-			sb.AppendLine();
-
-			if (analysis.Risks.Count > 0)
-			{
-				sb.AppendLine($"**Flagged:** {string.Join(", ", analysis.Risks)}");
-				sb.AppendLine();
-				sb.AppendLine(
-					"> A flag means the analysis saw something that costs this issue the right to be "
-					+ "acted on unattended. Treat it as a reason to look harder, not as a verdict.");
-				sb.AppendLine();
-			}
-
-			if (analysis.Brief is { } brief)
-			{
-				sb.AppendLine($"**Goal:** {brief.Goal}");
-				sb.AppendLine();
-				sb.AppendLine($"**Files:** {string.Join(", ", brief.Paths)}");
-				sb.AppendLine();
-				sb.AppendLine($"**Done looks like:** {brief.ExpectedEndState}");
-				sb.AppendLine();
-
-				if (brief.RelatedRuleId is { Length: > 0 } ruleId)
-				{
-					sb.AppendLine($"**Also overlaps rule:** {ruleId}");
-					sb.AppendLine();
-				}
-			}
-
-			if (analysis.DraftReply is { Length: > 0 } reply)
-			{
-				sb.AppendLine("**Drafted reply, for a human to send:**");
-				sb.AppendLine();
-				sb.AppendLine("```");
-				sb.AppendLine(reply);
-				sb.AppendLine("```");
-				sb.AppendLine();
-			}
+			AppendHumanIssue(sb, issue, issue.Analysis!);
 		}
 
 		sb.AppendLine("---");
@@ -112,6 +66,60 @@ public static class CombinedRemediationPromptBuilder
 			+ "person's decision.");
 
 		return sb.ToString();
+	}
+
+	private static void AppendHumanIssue(StringBuilder sb, RepositoryIssue issue, IssueVerdict analysis)
+	{
+		sb.AppendLine("---");
+		sb.AppendLine();
+		sb.AppendLine($"## #{issue.Number} — {analysis.Action} ({analysis.Confidence} confidence)");
+		sb.AppendLine();
+		sb.AppendLine($"**Waiting:** {(int)(DateTimeOffset.UtcNow - issue.ClockStartUtc).TotalDays} day(s)");
+		sb.AppendLine($"**Link:** {issue.HtmlUrl}");
+		sb.AppendLine();
+		sb.AppendLine($"**What the analysis concluded:** {analysis.Reasoning}");
+		sb.AppendLine();
+
+		if (analysis.Risks.Count > 0)
+		{
+			sb.AppendLine($"**Flagged:** {string.Join(", ", analysis.Risks)}");
+			sb.AppendLine();
+			sb.AppendLine(
+				"> A flag means the analysis saw something that costs this issue the right to be "
+				+ "acted on unattended. Treat it as a reason to look harder, not as a verdict.");
+			sb.AppendLine();
+		}
+
+		if (analysis.Brief is { } brief)
+		{
+			AppendBrief(sb, brief);
+		}
+
+		if (analysis.DraftReply is { Length: > 0 } reply)
+		{
+			sb.AppendLine("**Drafted reply, for a human to send:**");
+			sb.AppendLine();
+			sb.AppendLine("```");
+			sb.AppendLine(reply);
+			sb.AppendLine("```");
+			sb.AppendLine();
+		}
+	}
+
+	private static void AppendBrief(StringBuilder sb, IssueFixBrief brief)
+	{
+		sb.AppendLine($"**Goal:** {brief.Goal}");
+		sb.AppendLine();
+		sb.AppendLine($"**Files:** {string.Join(", ", brief.Paths)}");
+		sb.AppendLine();
+		sb.AppendLine($"**Done looks like:** {brief.ExpectedEndState}");
+		sb.AppendLine();
+
+		if (brief.RelatedRuleId is { Length: > 0 } ruleId)
+		{
+			sb.AppendLine($"**Also overlaps rule:** {ruleId}");
+			sb.AppendLine();
+		}
 	}
 
 	/// <summary>
@@ -146,11 +154,18 @@ public static class CombinedRemediationPromptBuilder
 	/// Builds a combined prompt for every issue class in a category across all affected repositories.
 	/// </summary>
 	/// <param name="category">The category grouping.</param>
+	public static string ForCategory(IssueCategoryGroup category)
+		=> ForCategory(category, false);
+
+	/// <summary>
+	/// Builds a combined prompt for every issue class in a category across all affected repositories.
+	/// </summary>
+	/// <param name="category">The category grouping.</param>
 	/// <param name="onlyNonRemediable">
 	/// When true, issue classes that can be auto-remediated are excluded (they are handled by the
 	/// bulk apply action instead), leaving only the manual/AI issues in the prompt.
 	/// </param>
-	public static string ForCategory(IssueCategoryGroup category, bool onlyNonRemediable = false)
+	public static string ForCategory(IssueCategoryGroup category, bool onlyNonRemediable)
 	{
 		var included = category.IssueClasses
 			.Where(i => !onlyNonRemediable || !i.HasAutomatedRemediation)

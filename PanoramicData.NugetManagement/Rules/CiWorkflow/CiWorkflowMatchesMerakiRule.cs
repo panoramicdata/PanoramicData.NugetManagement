@@ -55,14 +55,7 @@ public class CiWorkflowMatchesMerakiRule : RuleBase, IGovernsDependency
 		var expectedNuGetUser = context.Options.NuGetUser;
 		if (content is null)
 		{
-			return Task.FromResult(Fail(
-				"CI workflow not found.",
-				new RuleAdvisory
-				{
-					Summary = "Create CI workflow matching the standard Trusted Publishing pattern",
-					Detail = "Copy the standard CI workflow from Meraki.Api and adapt only repository-specific project paths. The workflow must include tag triggers, artifact upload, NuGet login, and nuget push steps.",
-					Data = new() { ["expected_path"] = ciWorkflowPath }
-				}));
+			return Task.FromResult(WorkflowNotFound(ciWorkflowPath));
 		}
 
 		var requiredSnippets = new[]
@@ -82,7 +75,8 @@ public class CiWorkflowMatchesMerakiRule : RuleBase, IGovernsDependency
 
 		// upload-artifact is checked version-aware: at or above the learned floor (repos ahead are fine).
 		var uploadFloor = Services.ActionVersionCatalog.Default.GetFloorSpec("actions/upload-artifact", Standards.LatestActionsUploadArtifactVersion);
-		if (!GitHubActionVersion.UsesAtLeast(content, "actions/upload-artifact", uploadFloor, out var uploadUsed))
+		var (usesUploadFloor, uploadUsed) = GitHubActionVersion.UsesAtLeast(content, "actions/upload-artifact", uploadFloor);
+		if (!usesUploadFloor)
 		{
 			missing.Add($"uses: actions/upload-artifact@{uploadFloor} (or later)");
 		}
@@ -97,30 +91,7 @@ public class CiWorkflowMatchesMerakiRule : RuleBase, IGovernsDependency
 		{
 			// Everything else matches, so only the flag needs to go: a targeted rewrite keeps any
 			// repository-specific steps the whole-file template would discard.
-			return Task.FromResult(Fail(
-				"The nuget push step uses --skip-duplicate, which turns a nuget.org Conflict into a green run that published nothing.",
-				new RuleAdvisory
-				{
-					Summary = "Remove --skip-duplicate from the nuget push step",
-					Detail = $"""
-						Remove `--skip-duplicate` from the `dotnet nuget push` step in `{ciWorkflowPath}`.
-
-						With the flag, a nuget.org 409 Conflict (an already-published version, or an identifier
-						nuget.org refuses) is reported as success, so the run is green and nothing was published.
-						Without it, a Conflict fails the job, which is the point.
-
-						Consequence, by design: re-running the publish job for a tag whose package is already on
-						nuget.org now fails with a Conflict. Do not re-add `--skip-duplicate` to make it green;
-						publish a new version instead.
-						""",
-					Data = new()
-					{
-						["remediation_type"] = "replace_regex_in_file",
-						["file"] = ciWorkflowPath,
-						["patterns"] = new[] { SkipDuplicateRemovalPattern },
-						["replacements"] = new[] { "${1}" }
-					}
-				}));
+			return Task.FromResult(SkipDuplicateFound(ciWorkflowPath));
 		}
 
 		if (skipsDuplicates)
@@ -130,19 +101,58 @@ public class CiWorkflowMatchesMerakiRule : RuleBase, IGovernsDependency
 
 		return Task.FromResult(missing.Count == 0
 			? Pass("CI workflow matches the Meraki.Api trusted publishing standard.")
-			: Fail(
-				"CI workflow does not match the Meraki.Api standard trusted publishing shape.",
-				new RuleAdvisory
-				{
-					Summary = "Update CI workflow to match the standard Trusted Publishing pattern",
-					Detail = $"Ensure `{ciWorkflowPath}` includes all standard sections for trusted publishing including tag triggers, artifact upload, NuGet login, and push.",
-					Data = new()
-					{
-						["remediation_type"] = "replace_file_content",
-						["file"] = ciWorkflowPath,
-						["new_content"] = Standards.GetTrustedPublishingCiWorkflowContent(expectedNuGetUser, includeCodacyGate: Services.CodacyGateWorkflow.RepositoryUsesCodacy(context)),
-						["missing_snippets"] = missing.ToArray()
-					}
-				}));
+			: WorkflowMismatch(context, ciWorkflowPath, missing));
 	}
+
+	private RuleResult WorkflowNotFound(string ciWorkflowPath)
+		=> Fail(
+			"CI workflow not found.",
+			new RuleAdvisory
+			{
+				Summary = "Create CI workflow matching the standard Trusted Publishing pattern",
+				Detail = "Copy the standard CI workflow from Meraki.Api and adapt only repository-specific project paths. The workflow must include tag triggers, artifact upload, NuGet login, and nuget push steps.",
+				Data = new() { ["expected_path"] = ciWorkflowPath }
+			});
+
+	private RuleResult SkipDuplicateFound(string ciWorkflowPath)
+		=> Fail(
+			"The nuget push step uses --skip-duplicate, which turns a nuget.org Conflict into a green run that published nothing.",
+			new RuleAdvisory
+			{
+				Summary = "Remove --skip-duplicate from the nuget push step",
+				Detail = $"""
+					Remove `--skip-duplicate` from the `dotnet nuget push` step in `{ciWorkflowPath}`.
+
+					With the flag, a nuget.org 409 Conflict (an already-published version, or an identifier
+					nuget.org refuses) is reported as success, so the run is green and nothing was published.
+					Without it, a Conflict fails the job, which is the point.
+
+					Consequence, by design: re-running the publish job for a tag whose package is already on
+					nuget.org now fails with a Conflict. Do not re-add `--skip-duplicate` to make it green;
+					publish a new version instead.
+					""",
+				Data = new()
+				{
+					["remediation_type"] = "replace_regex_in_file",
+					["file"] = ciWorkflowPath,
+					["patterns"] = new[] { SkipDuplicateRemovalPattern },
+					["replacements"] = new[] { "${1}" }
+				}
+			});
+
+	private RuleResult WorkflowMismatch(RepositoryContext context, string ciWorkflowPath, List<string> missing)
+		=> Fail(
+			"CI workflow does not match the Meraki.Api standard trusted publishing shape.",
+			new RuleAdvisory
+			{
+				Summary = "Update CI workflow to match the standard Trusted Publishing pattern",
+				Detail = $"Ensure `{ciWorkflowPath}` includes all standard sections for trusted publishing including tag triggers, artifact upload, NuGet login, and push.",
+				Data = new()
+				{
+					["remediation_type"] = "replace_file_content",
+					["file"] = ciWorkflowPath,
+					["new_content"] = Standards.GetTrustedPublishingCiWorkflowContent(context.Options.NuGetUser, includeCodacyGate: Services.CodacyGateWorkflow.RepositoryUsesCodacy(context)),
+					["missing_snippets"] = missing.ToArray()
+				}
+			});
 }

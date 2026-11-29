@@ -41,7 +41,7 @@ public class CiActionsCheckoutVersionRule : RuleBase, IGovernsDependency
 		}
 
 		var floor = Services.ActionVersionCatalog.Default.GetFloorSpec("actions/checkout", Standards.LatestActionsCheckoutVersion);
-		var meetsFloor = GitHubActionVersion.UsesAtLeast(content, "actions/checkout", floor, out var used);
+		var (meetsFloor, used) = GitHubActionVersion.UsesAtLeast(content, "actions/checkout", floor);
 		if (used is not null)
 		{
 			Services.ActionVersionCatalog.Default.Observe("actions/checkout", used.Value, Standards.LatestActionsCheckoutVersion, context.FullName);

@@ -26,34 +26,63 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 	{
 		if (!TryRead(result, out var workflowFile, out var runner))
 		{
-			onOutput?.Invoke("⏭️ [CI-15] No safe edit was identified for this repository — nothing to do.");
+			Say(onOutput, "⏭️ [CI-15] No safe edit was identified for this repository — nothing to do.");
 			return;
 		}
-
-		var root = Path.GetFullPath(localPath);
-		var fullPath = Path.GetFullPath(Path.Combine(root, workflowFile));
 
 		// The path comes from advisory data; never let it leave the clone.
-		if (!fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+		var fullPath = PathInsideClone(localPath, workflowFile);
+		if (fullPath is null || !File.Exists(fullPath))
 		{
-			onOutput?.Invoke($"⏭️ [CI-15] {workflowFile} is not a file in this repository — skipping.");
+			Say(onOutput, $"⏭️ [CI-15] {workflowFile} is not a file in this repository — skipping.");
 			return;
 		}
 
-		var text = File.ReadAllText(fullPath);
-		var edited = result.Advisory?.Data?.TryGetValue("test_project", out var project) == true && project is string testProject
-			? CodacyCoverageWorkflowEditor.AddCoverageJob(text, runner, testProject)
-			: CodacyCoverageWorkflowEditor.AddUpload(text, runner);
+		var edited = Edit(File.ReadAllText(fullPath), result, runner);
 		if (edited is null)
 		{
-			onOutput?.Invoke($"⚠️ [CI-15] {workflowFile} can no longer be edited safely and was left unchanged — it needs a person or Fix with AI.");
+			Say(onOutput, $"⚠️ [CI-15] {workflowFile} can no longer be edited safely and was left unchanged — it needs a person or Fix with AI.");
 			return;
 		}
 
 		AddCollector(localPath, result, applied, onOutput);
 		File.WriteAllText(fullPath, edited);
 		applied.Add(workflowFile);
-		onOutput?.Invoke($"✅ [CI-15] {workflowFile} now collects coverage and uploads it to Codacy (needs the CODACY_PROJECT_TOKEN secret — see CQ-07)");
+		Say(onOutput, $"✅ [CI-15] {workflowFile} now collects coverage and uploads it to Codacy (needs the CODACY_PROJECT_TOKEN secret — see CQ-07)");
+	}
+
+	private static void Say(Action<string>? onOutput, string message) => onOutput?.Invoke(message);
+
+	/// <summary>
+	/// The full path of a repository-relative file, or null when it would leave the clone.
+	/// </summary>
+	private static string? PathInsideClone(string localPath, string relativePath)
+	{
+		var root = Path.GetFullPath(localPath);
+		var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
+
+		return fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
+	}
+
+	private static string? Edit(string text, RuleResult result, CoverageRunner runner)
+		=> GetData(result) is { } data && data.TryGetValue("test_project", out var project) && project is string testProject
+			? CodacyCoverageWorkflowEditor.AddCoverageJob(text, runner, testProject)
+			: CodacyCoverageWorkflowEditor.AddUpload(text, runner);
+
+	private static Dictionary<string, object>? GetData(RuleResult result)
+		=> result.Advisory?.Data;
+
+	private static bool TryGetString(Dictionary<string, object> data, string key, out string value)
+	{
+		value = string.Empty;
+
+		if (!data.TryGetValue(key, out var found) || found is not string text)
+		{
+			return false;
+		}
+
+		value = text;
+		return true;
 	}
 
 	/// <summary>
@@ -61,11 +90,10 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 	/// </summary>
 	private static void AddCollector(string localPath, RuleResult result, List<string> applied, Action<string>? onOutput)
 	{
-		var data = result.Advisory?.Data;
-		if (data is null
-			|| !data.TryGetValue("add_collector", out var package) || package is not string packageName
-			|| !data.TryGetValue("collector_version", out var version) || version is not string packageVersion
-			|| !data.TryGetValue("collector_target_project", out var project) || project is not string targetProject)
+		if (GetData(result) is not { } data
+			|| !TryGetString(data, "add_collector", out var packageName)
+			|| !TryGetString(data, "collector_version", out var packageVersion)
+			|| !TryGetString(data, "collector_target_project", out var targetProject))
 		{
 			return;
 		}
@@ -92,10 +120,9 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 		workflowFile = string.Empty;
 		runner = default;
 
-		var data = result.Advisory?.Data;
-		if (data is null
-			|| !data.TryGetValue("workflow_file", out var file) || file is not string path
-			|| !data.TryGetValue("coverage_runner", out var kind) || kind is not string runnerName)
+		if (GetData(result) is not { } data
+			|| !TryGetString(data, "workflow_file", out var path)
+			|| !TryGetString(data, "coverage_runner", out var runnerName))
 		{
 			return false;
 		}

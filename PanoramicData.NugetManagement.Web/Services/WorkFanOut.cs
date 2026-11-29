@@ -346,6 +346,7 @@ public sealed class WorkFanOut(WorkLaneService lanes)
 			$"commit-push:{repositoryFullName}",
 			WorkflowStep.CommitAndPush,
 			consoleNodeKey,
+			wasInterrupted: false,
 			foldDuplicates: false) is not null;
 	}
 }

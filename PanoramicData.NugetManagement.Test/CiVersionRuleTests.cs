@@ -82,5 +82,5 @@ public class CiVersionRuleTests(ITestOutputHelper output) : TestWithOutput(outpu
 
 	[Fact]
 	public void UsesAtLeast_TrueWhenAhead()
-		=> GitHubActionVersion.UsesAtLeast("actions/checkout@v9", "actions/checkout", "v6", out _).Should().BeTrue();
+		=> GitHubActionVersion.UsesAtLeast("actions/checkout@v9", "actions/checkout", "v6").MeetsFloor.Should().BeTrue();
 }

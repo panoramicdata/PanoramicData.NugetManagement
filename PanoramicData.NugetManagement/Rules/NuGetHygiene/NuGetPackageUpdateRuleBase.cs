@@ -155,97 +155,120 @@ public abstract class NuGetPackageUpdateRuleBase : RuleBase, IGovernsDependency
 			return Task.FromResult(Pass("No explicit NuGet package versions were found to evaluate."));
 		}
 
-		var behindEstate = new List<string>();
-		var behindUpstream = new List<string>();
-		var updates = new List<string>();
-		var pending = new List<string>();
-		var held = new List<string>();
-		var governed = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+		var findings = new UpdateFindings();
 		var now = _timeProvider.GetUtcNow();
 
 		foreach (var reference in packageReferences)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 
-			// Raises the floor for subsequent runs only; this run's floor was frozen at load.
-			_floors.Observe(reference.PackageId, reference.CurrentVersion, context.FullName);
-
-			if (context.RepositoryConfig?.HeldReason(reference.PackageId) is { } heldReason)
-			{
-				held.Add($"{reference.PackageId} ({heldReason})");
-				continue;
-			}
-
-			if (!NuGetVersion.TryParse(reference.CurrentVersion, out var current))
-			{
-				continue;
-			}
-
-			// Consistency: behind a version the estate already runs.
-			var floor = _floors.GetFloor(reference.PackageId);
-			if (floor is not null
-				&& NuGetVersion.TryParse(floor, out var floorVersion)
-				&& NuGetVersionChecker.ClassifyUpdateLevel(current, floorVersion) == TargetUpdateLevel)
-			{
-				behindEstate.Add($"{reference.PackageId} {current.ToNormalizedString()} → {floor} ({reference.FilePath})");
-				updates.Add(SerializeUpdate(reference, floor));
-				governed.Add(reference.PackageId);
-				continue;
-			}
-
-			// Freshness: behind nuget.org for longer than this level's grace.
-			if (!_cache.TryGet(reference.PackageId, out var snapshot)
-				|| !NuGetVersion.TryParse(snapshot.LatestVersion, out var latest)
-				|| NuGetVersionChecker.ClassifyUpdateLevel(current, latest) != TargetUpdateLevel)
-			{
-				continue;
-			}
-
-			var age = now - snapshot.Published;
-			var entry = $"{reference.PackageId} {current.ToNormalizedString()} → {snapshot.LatestVersion} ({reference.FilePath})";
-
-			// A release of ours gets no grace. The grace period exists so that a verdict is not handed
-			// to whoever published this morning; when we published it, there is nobody else to wait on,
-			// and waiting is how a Dependabot pull request bumping one of our own packages sits open for
-			// a month with no failing rule queued to move it.
-			var isOurs = _owned.Contains(reference.PackageId);
-			var graceDays = isOurs ? 0 : GraceDays;
-
-			if (age.TotalDays > graceDays)
-			{
-				behindUpstream.Add(isOurs
-					? $"{entry}, published {age.Days} days ago and we publish it, so it has no grace period"
-					: $"{entry}, published {age.Days} days ago");
-				updates.Add(SerializeUpdate(reference, snapshot.LatestVersion));
-				governed.Add(reference.PackageId);
-			}
-			else
-			{
-				pending.Add(entry);
-			}
+			Classify(context, findings, reference, now);
 		}
 
-		if (behindEstate.Count == 0 && behindUpstream.Count == 0)
+		return Task.FromResult(findings.IsOverdue ? OverdueResult(findings) : OnTimeResult(findings));
+	}
+
+	private void Classify(RepositoryContext context, UpdateFindings findings, PackageVersionReference reference, DateTimeOffset now)
+	{
+		// Raises the floor for subsequent runs only; this run's floor was frozen at load.
+		_floors.Observe(reference.PackageId, reference.CurrentVersion, context.FullName);
+
+		if (context.RepositoryConfig?.HeldReason(reference.PackageId) is { } heldReason)
 		{
-			// Drift inside the grace period is always reported, so it is visible before it is a failure.
-			// At a zero grace the only thing that can land here is a release dated ahead of this clock.
-			return Task.FromResult(pending.Count == 0
-				? Pass($"No {UpdateLevelDisplayName} NuGet package updates are overdue.{HeldNote(held)}")
-				: Pass($"No {UpdateLevelDisplayName} NuGet package updates are overdue. {(GraceDays == 0 ? "Published ahead of this clock" : $"Available within the {GraceDays}-day grace period")}: {string.Join("; ", pending)}{HeldNote(held)}"));
+			findings.Held.Add($"{reference.PackageId} ({heldReason})");
+			return;
 		}
 
+		if (!NuGetVersion.TryParse(reference.CurrentVersion, out var current))
+		{
+			return;
+		}
+
+		if (!ClassifyAgainstEstate(findings, reference, current))
+		{
+			ClassifyAgainstUpstream(findings, reference, current, now);
+		}
+	}
+
+	/// <summary>
+	/// Consistency: behind a version the estate already runs. True when the reference was settled here.
+	/// </summary>
+	private bool ClassifyAgainstEstate(UpdateFindings findings, PackageVersionReference reference, NuGetVersion current)
+	{
+		var floor = _floors.GetFloor(reference.PackageId);
+		if (floor is null
+			|| !NuGetVersion.TryParse(floor, out var floorVersion)
+			|| NuGetVersionChecker.ClassifyUpdateLevel(current, floorVersion) != TargetUpdateLevel)
+		{
+			return false;
+		}
+
+		findings.BehindEstate.Add($"{reference.PackageId} {current.ToNormalizedString()} → {floor} ({reference.FilePath})");
+		findings.Updates.Add(SerializeUpdate(reference, floor));
+		findings.Governed.Add(reference.PackageId);
+		return true;
+	}
+
+	/// <summary>
+	/// Freshness: behind nuget.org for longer than this level's grace.
+	/// </summary>
+	private void ClassifyAgainstUpstream(UpdateFindings findings, PackageVersionReference reference, NuGetVersion current, DateTimeOffset now)
+	{
+		if (!_cache.TryGet(reference.PackageId, out var snapshot)
+			|| !NuGetVersion.TryParse(snapshot.LatestVersion, out var latest)
+			|| NuGetVersionChecker.ClassifyUpdateLevel(current, latest) != TargetUpdateLevel)
+		{
+			return;
+		}
+
+		var age = now - snapshot.Published;
+		var entry = $"{reference.PackageId} {current.ToNormalizedString()} → {snapshot.LatestVersion} ({reference.FilePath})";
+
+		// A release of ours gets no grace. The grace period exists so that a verdict is not handed
+		// to whoever published this morning; when we published it, there is nobody else to wait on,
+		// and waiting is how a Dependabot pull request bumping one of our own packages sits open for
+		// a month with no failing rule queued to move it.
+		var isOurs = _owned.Contains(reference.PackageId);
+		var graceDays = isOurs ? 0 : GraceDays;
+
+		if (age.TotalDays <= graceDays)
+		{
+			findings.Pending.Add(entry);
+			return;
+		}
+
+		findings.BehindUpstream.Add(isOurs
+			? $"{entry}, published {age.Days} days ago and we publish it, so it has no grace period"
+			: $"{entry}, published {age.Days} days ago");
+		findings.Updates.Add(SerializeUpdate(reference, snapshot.LatestVersion));
+		findings.Governed.Add(reference.PackageId);
+	}
+
+	private RuleResult OnTimeResult(UpdateFindings findings)
+	{
+		// Drift inside the grace period is always reported, so it is visible before it is a failure.
+		// At a zero grace the only thing that can land here is a release dated ahead of this clock.
+		var held = HeldNote(findings.Held);
+
+		return findings.Pending.Count == 0
+			? Pass($"No {UpdateLevelDisplayName} NuGet package updates are overdue.{held}")
+			: Pass($"No {UpdateLevelDisplayName} NuGet package updates are overdue. {(GraceDays == 0 ? "Published ahead of this clock" : $"Available within the {GraceDays}-day grace period")}: {string.Join("; ", findings.Pending)}{held}");
+	}
+
+	private RuleResult OverdueResult(UpdateFindings findings)
+	{
 		var messages = new List<string>();
-		if (behindEstate.Count > 0)
+		if (findings.BehindEstate.Count > 0)
 		{
-			messages.Add($"behind the estate: {string.Join("; ", behindEstate)}");
+			messages.Add($"behind the estate: {string.Join("; ", findings.BehindEstate)}");
 		}
 
-		if (behindUpstream.Count > 0)
+		if (findings.BehindUpstream.Count > 0)
 		{
-			messages.Add($"overdue against nuget.org: {string.Join("; ", behindUpstream)}");
+			messages.Add($"overdue against nuget.org: {string.Join("; ", findings.BehindUpstream)}");
 		}
 
-		return Task.FromResult(Fail(
+		return Fail(
 			$"The following NuGet packages have {UpdateLevelDisplayName} updates outstanding — {string.Join(", ", messages)}",
 			new RuleAdvisory
 			{
@@ -254,13 +277,33 @@ public abstract class NuGetPackageUpdateRuleBase : RuleBase, IGovernsDependency
 				Data = new()
 				{
 					["remediation_type"] = "update_package_versions",
-					["updates"] = updates.ToArray(),
-					["behind_estate"] = behindEstate.ToArray(),
-					["behind_upstream"] = behindUpstream.ToArray(),
-					[GovernedPackagesKey] = governed.ToArray(),
+					["updates"] = findings.Updates.ToArray(),
+					["behind_estate"] = findings.BehindEstate.ToArray(),
+					["behind_upstream"] = findings.BehindUpstream.ToArray(),
+					[GovernedPackagesKey] = findings.Governed.ToArray(),
 					["grace_days"] = GraceDays
 				}
-			}));
+			});
+	}
+
+	/// <summary>
+	/// What one evaluation has found so far, kept together so each step can add to it.
+	/// </summary>
+	private sealed class UpdateFindings
+	{
+		public List<string> BehindEstate { get; } = [];
+
+		public List<string> BehindUpstream { get; } = [];
+
+		public List<string> Updates { get; } = [];
+
+		public List<string> Pending { get; } = [];
+
+		public List<string> Held { get; } = [];
+
+		public SortedSet<string> Governed { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		public bool IsOverdue => BehindEstate.Count > 0 || BehindUpstream.Count > 0;
 	}
 
 	/// <summary>

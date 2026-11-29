@@ -45,6 +45,14 @@ public static class IssuePathScreen
 	/// </summary>
 	/// <param name="cloneRoot">The repository's local root.</param>
 	/// <param name="paths">The repo-relative paths from the brief.</param>
+	public static IssuePathScreenResult Screen(string cloneRoot, IReadOnlyList<string> paths)
+		=> Screen(cloneRoot, paths, null);
+
+	/// <summary>
+	/// Screens every path a brief names against one clone.
+	/// </summary>
+	/// <param name="cloneRoot">The repository's local root.</param>
+	/// <param name="paths">The repo-relative paths from the brief.</param>
 	/// <param name="alsoProtected">
 	/// Extra repo-relative paths to refuse, so a caller can add the files a deterministic remediation
 	/// already owns: two writers for one file means the rule and the issue fighting over it.
@@ -52,7 +60,7 @@ public static class IssuePathScreen
 	public static IssuePathScreenResult Screen(
 		string cloneRoot,
 		IReadOnlyList<string> paths,
-		IReadOnlyCollection<string>? alsoProtected = null)
+		IReadOnlyCollection<string>? alsoProtected)
 	{
 		// No clone means nothing to screen against, which is a refusal and not an error: a repository
 		// that is not on disk cannot have its files checked for existence, and an allowlist nobody

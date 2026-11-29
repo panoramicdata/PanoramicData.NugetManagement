@@ -81,7 +81,7 @@ public class NuGetVersionChecker
 	[Obsolete("Use GetLatestStableWithPublishedAsync instead. Governance measures freshness from a "
 		+ "release's publication date, so a version without one cannot be judged; this overload "
 		+ "drops it. Nothing in this repository calls it any more.")]
-	public async Task<string?> GetLatestStableVersionAsync(string packageId, CancellationToken cancellationToken = default)
+	public async Task<string?> GetLatestStableVersionAsync(string packageId, CancellationToken cancellationToken)
 	{
 		try
 		{
@@ -182,7 +182,7 @@ public class NuGetVersionChecker
 	public async Task<(bool IsLatest, string? LatestVersion)> IsLatestVersionAsync(
 		string packageId,
 		string currentVersion,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken)
 	{
 		var latestVersion = await GetLatestStableVersionAsync(packageId, cancellationToken).ConfigureAwait(false);
 		if (latestVersion is null)

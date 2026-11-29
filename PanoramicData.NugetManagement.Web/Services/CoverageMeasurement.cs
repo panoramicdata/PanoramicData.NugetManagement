@@ -78,7 +78,7 @@ public sealed class CoberturaReport
 	/// True for a file that should not count. Test code is the usual one: it is nearly always covered by
 	/// definition, and counting it flatters the figure.
 	/// </param>
-	public static CoberturaReport Parse(string xml, string cloneRoot, Func<string, bool>? exclude = null)
+	public static CoberturaReport Parse(string xml, string cloneRoot, Func<string, bool>? exclude)
 	{
 		var document = XDocument.Parse(xml);
 		var sources = document.Descendants("source").Select(source => source.Value.Trim()).ToList();
@@ -99,29 +99,49 @@ public sealed class CoberturaReport
 				files[name] = lines = [];
 			}
 
-			foreach (var line in type.Elements("lines").Elements("line"))
-			{
-				if (!int.TryParse((string?)line.Attribute("number"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
-					|| !int.TryParse((string?)line.Attribute("hits"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hits))
-				{
-					continue;
-				}
-
-				// A line can appear under several classes — a partial class, a lambda's generated class. It
-				// ran if any of them ran it.
-				lines[number] = (lines.TryGetValue(number, out var already) && already) || hits > 0;
-			}
+			AddLines(lines, type);
 		}
 
 		return new CoberturaReport([.. files.Select(entry => new FileCoverage(entry.Key, entry.Value))]);
 	}
 
 	/// <summary>
+	/// Reads a report, counting every file.
+	/// </summary>
+	/// <param name="xml">The Cobertura XML.</param>
+	/// <param name="cloneRoot">The repository root, used to make file names relative.</param>
+	public static CoberturaReport Parse(string xml, string cloneRoot)
+		=> Parse(xml, cloneRoot, null);
+
+	private static void AddLines(Dictionary<int, bool> lines, XElement type)
+	{
+		foreach (var line in type.Elements("lines").Elements("line"))
+		{
+			if (!int.TryParse((string?)line.Attribute("number"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+				|| !int.TryParse((string?)line.Attribute("hits"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hits))
+			{
+				continue;
+			}
+
+			// A line can appear under several classes — a partial class, a lambda's generated class. It
+			// ran if any of them ran it.
+			lines[number] = (lines.TryGetValue(number, out var already) && already) || hits > 0;
+		}
+	}
+
+	/// <summary>
+	/// What to tell a model: the figure, and where the lines that never ran are.
+	/// </summary>
+	/// <param name="target">The percentage being aimed at.</param>
+	public string Describe(double target)
+		=> Describe(target, 10);
+
+	/// <summary>
 	/// What to tell a model: the figure, and where the lines that never ran are.
 	/// </summary>
 	/// <param name="target">The percentage being aimed at.</param>
 	/// <param name="topFiles">How many files to list.</param>
-	public string Describe(double target, int topFiles = 10)
+	public string Describe(double target, int topFiles)
 	{
 		var builder = new StringBuilder();
 
@@ -258,11 +278,7 @@ public static partial class CoverageMeasurement
 		var results = Path.Combine(Path.GetTempPath(), "nugetmanagement-coverage", Guid.NewGuid().ToString("n"));
 		Directory.CreateDirectory(results);
 
-		var reports = new List<CoberturaReport>();
-		var failedTests = new HashSet<string>(StringComparer.Ordinal);
-		var passed = true;
-		var tail = new List<string>();
-		string? problem = null;
+		var measurement = new Measurement();
 
 		try
 		{
@@ -270,99 +286,169 @@ public static partial class CoverageMeasurement
 
 			foreach (var project in projects)
 			{
-				var projectText = await File.ReadAllTextAsync(Path.Combine(cloneRoot, project), cancellationToken).ConfigureAwait(false); // nosemgrep
-				var output = Path.Combine(results, Path.GetFileNameWithoutExtension(project));
-				Directory.CreateDirectory(output);
-
-				// Built first, in the normal environment: restoring packages may need this machine's NuGet
-				// configuration, which the test run below deliberately does not get.
-				var (built, buildText) = await LocalRepoService
-					.RunCommandWithStreamingAsync(cloneRoot, "dotnet", ["build", project, "--nologo", "--verbosity", "quiet"], onOutput, cancellationToken, null)
-					.ConfigureAwait(false);
-
-				if (!built)
-				{
-					passed = false;
-					problem = $"{project} does not build. The errors are below; fix them before anything else.";
-					tail.AddRange(buildText.Split('\n').Where(line => line.Contains(": error ", StringComparison.OrdinalIgnoreCase)).Distinct().Take(15));
-					continue;
-				}
-
-				var arguments = UsesTestingPlatform(projectText, packagesText)
-					? new List<string>
-					{
-						"test", "--project", project, "--no-build", "--coverage", "--coverage-output-format", "cobertura",
-						"--coverage-output", "coverage.cobertura.xml", "--results-directory", output
-					}
-					: ["test", project, "--no-build", "--collect:XPlat Code Coverage", "--results-directory", output];
-
-				// Run as CI runs: no user secrets and no credentials in the environment, and not for ever.
-				// A test that calls a live service with a real key took five minutes and printed the key.
-				using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-				timeout.CancelAfter(_testTimeout);
-
-				bool ok;
-				string text;
-
-				try
-				{
-					(ok, text) = await LocalRepoService
-						.RunCommandWithStreamingAsync(cloneRoot, "dotnet", arguments, onOutput, timeout.Token, TestSandbox.Overrides(null))
-						.ConfigureAwait(false);
-				}
-				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-				{
-					passed = false;
-					problem = $"{project}'s tests were still running after {_testTimeout.TotalMinutes:0} minutes and were stopped. "
-						+ "A test that waits on a network service or a prompt is the usual cause.";
-					continue;
-				}
-
-				passed &= ok;
-				tail.AddRange(text.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).TakeLast(30));
-				failedTests.UnionWith(ParseFailedTests(text));
-
-				var file = Directory.EnumerateFiles(output, "coverage.cobertura.xml", SearchOption.AllDirectories)
-					.OrderByDescending(File.GetLastWriteTimeUtc)
-					.FirstOrDefault();
-
-				if (file is null)
-				{
-					// Two different faults look the same from here. A run that failed never got as far as
-					// writing a report — a test file that does not compile is the usual cause, and blaming the
-					// collector for it sends a model off to edit project files instead of fixing its own test.
-					problem = ok
-						? $"{project} ran but wrote no coverage report. Its tests need a coverage collector "
-							+ "(Microsoft.Testing.Extensions.CodeCoverage for xunit.v3, coverlet.collector otherwise)."
-						: $"{project} failed before it wrote a coverage report — most likely a test that does not "
-							+ "compile, or one that crashed. The end of its output is below.";
-					continue;
-				}
-
-				reports.Add(CoberturaReport.Parse(
-					await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false),
-					cloneRoot,
-					name => testFolders.Any(folder => folder.Length > 0 && name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))));
+				var run = new ProjectRun(cloneRoot, project, packagesText, results, testFolders, onOutput);
+				await MeasureProjectAsync(run, measurement, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
 		{
-			try
-			{
-				Directory.Delete(results, recursive: true);
-			}
-			catch (IOException)
-			{
-				// A temp folder that cannot be removed is the operating system's to clean.
-			}
+			DeleteQuietly(results);
 		}
 
-		if (reports.Count == 0)
+		return measurement.ToRun();
+	}
+
+	private static void DeleteQuietly(string folder)
+	{
+		try
 		{
-			return new CoverageRun(passed, null, problem ?? "No coverage report was written.", string.Join('\n', tail.TakeLast(30)), failedTests);
+			Directory.Delete(folder, recursive: true);
+		}
+		catch (IOException)
+		{
+			// A temp folder that cannot be removed is the operating system's to clean.
+		}
+	}
+
+	private static async Task MeasureProjectAsync(ProjectRun run, Measurement measurement, CancellationToken cancellationToken)
+	{
+		var projectText = await File.ReadAllTextAsync(Path.Combine(run.CloneRoot, run.Project), cancellationToken).ConfigureAwait(false); // nosemgrep
+		var output = Path.Combine(run.Results, Path.GetFileNameWithoutExtension(run.Project));
+		Directory.CreateDirectory(output);
+
+		if (!await BuildProjectAsync(run, measurement, cancellationToken).ConfigureAwait(false))
+		{
+			return;
 		}
 
-		return new CoverageRun(passed, reports.Count == 1 ? reports[0] : Merge(reports), problem, string.Join('\n', tail.TakeLast(30)), failedTests);
+		var outcome = await RunTestsAsync(run, TestArguments(run.Project, UsesTestingPlatform(projectText, run.PackagesText), output), cancellationToken).ConfigureAwait(false);
+
+		if (outcome is null)
+		{
+			measurement.Passed = false;
+			measurement.Problem = $"{run.Project}'s tests were still running after {_testTimeout.TotalMinutes:0} minutes and were stopped. "
+				+ "A test that waits on a network service or a prompt is the usual cause.";
+			return;
+		}
+
+		var (ok, text) = outcome.Value;
+		measurement.Passed &= ok;
+		measurement.Tail.AddRange(text.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).TakeLast(30));
+		measurement.FailedTests.UnionWith(ParseFailedTests(text));
+
+		await ReadReportAsync(run, measurement, output, ok, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Builds first, in the normal environment: restoring packages may need this machine's NuGet
+	/// configuration, which the test run deliberately does not get.
+	/// </summary>
+	private static async Task<bool> BuildProjectAsync(ProjectRun run, Measurement measurement, CancellationToken cancellationToken)
+	{
+		var (built, buildText) = await LocalRepoService
+			.RunCommandWithStreamingAsync(run.CloneRoot, "dotnet", ["build", run.Project, "--nologo", "--verbosity", "quiet"], run.OnOutput, cancellationToken, null)
+			.ConfigureAwait(false);
+
+		if (built)
+		{
+			return true;
+		}
+
+		measurement.Passed = false;
+		measurement.Problem = $"{run.Project} does not build. The errors are below; fix them before anything else.";
+		measurement.Tail.AddRange(buildText.Split('\n').Where(line => line.Contains(": error ", StringComparison.OrdinalIgnoreCase)).Distinct().Take(15));
+		return false;
+	}
+
+	private static List<string> TestArguments(string project, bool testingPlatform, string output)
+	{
+		if (testingPlatform)
+		{
+			return
+			[
+				"test", "--project", project, "--no-build", "--coverage", "--coverage-output-format", "cobertura",
+				"--coverage-output", "coverage.cobertura.xml", "--results-directory", output
+			];
+		}
+
+		return ["test", project, "--no-build", "--collect:XPlat Code Coverage", "--results-directory", output];
+	}
+
+	/// <summary>
+	/// Runs as CI runs: no user secrets and no credentials in the environment, and not for ever. A test
+	/// that calls a live service with a real key took five minutes and printed the key. Null when the
+	/// run had to be stopped for taking too long.
+	/// </summary>
+	private static async Task<(bool Ok, string Text)?> RunTestsAsync(ProjectRun run, List<string> arguments, CancellationToken cancellationToken)
+	{
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		timeout.CancelAfter(_testTimeout);
+
+		try
+		{
+			return await LocalRepoService
+				.RunCommandWithStreamingAsync(run.CloneRoot, "dotnet", arguments, run.OnOutput, timeout.Token, TestSandbox.Overrides(null))
+				.ConfigureAwait(false);
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+			return null;
+		}
+	}
+
+	private static async Task ReadReportAsync(ProjectRun run, Measurement measurement, string output, bool ok, CancellationToken cancellationToken)
+	{
+		var file = Directory.EnumerateFiles(output, "coverage.cobertura.xml", SearchOption.AllDirectories)
+			.OrderByDescending(File.GetLastWriteTimeUtc)
+			.FirstOrDefault();
+
+		if (file is null)
+		{
+			// Two different faults look the same from here. A run that failed never got as far as
+			// writing a report — a test file that does not compile is the usual cause, and blaming the
+			// collector for it sends a model off to edit project files instead of fixing its own test.
+			measurement.Problem = ok
+				? $"{run.Project} ran but wrote no coverage report. Its tests need a coverage collector "
+					+ "(Microsoft.Testing.Extensions.CodeCoverage for xunit.v3, coverlet.collector otherwise)."
+				: $"{run.Project} failed before it wrote a coverage report — most likely a test that does "
+					+ "not compile, or one that crashed. The end of its output is below.";
+			return;
+		}
+
+		measurement.Reports.Add(CoberturaReport.Parse(
+			await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false),
+			run.CloneRoot,
+			name => run.TestFolders.Any(folder => folder.Length > 0 && name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase))));
+	}
+
+	private sealed record ProjectRun(
+		string CloneRoot,
+		string Project,
+		string PackagesText,
+		string Results,
+		IReadOnlyList<string> TestFolders,
+		Action<string>? OnOutput);
+
+	private sealed class Measurement
+	{
+		public List<CoberturaReport> Reports { get; } = [];
+
+		public HashSet<string> FailedTests { get; } = new(StringComparer.Ordinal);
+
+		public bool Passed { get; set; } = true;
+
+		public List<string> Tail { get; } = [];
+
+		public string? Problem { get; set; }
+
+		public CoverageRun ToRun()
+		{
+			var tail = string.Join('\n', Tail.TakeLast(30));
+
+			return Reports.Count == 0
+				? new CoverageRun(Passed, null, Problem ?? "No coverage report was written.", tail, FailedTests)
+				: new CoverageRun(Passed, Reports.Count == 1 ? Reports[0] : Merge(Reports), Problem, tail, FailedTests);
+		}
 	}
 
 	/// <summary>
