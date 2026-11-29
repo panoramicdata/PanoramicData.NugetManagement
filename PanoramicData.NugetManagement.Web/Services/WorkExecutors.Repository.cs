@@ -315,6 +315,25 @@ public sealed partial class WorkExecutors
 	}
 
 	/// <summary>
+	/// Carries over the assessment each repository already had, so a refresh does not blank the table.
+	/// </summary>
+	private void KeepExistingAssessments(IReadOnlyList<RepositoryDashboardRow> freshRows)
+	{
+		var existingByRepository = (cache.GetCachedRows() ?? [])
+			.Where(r => r.Assessment is not null)
+			.ToDictionary(r => r.RepositoryFullName, StringComparer.OrdinalIgnoreCase);
+
+		foreach (var row in freshRows)
+		{
+			if (existingByRepository.TryGetValue(row.RepositoryFullName, out var existing))
+			{
+				row.Assessment = existing.Assessment;
+				row.CategorySummaries = existing.CategorySummaries;
+			}
+		}
+	}
+
+	/// <summary>
 	/// Rediscovers every organisation's package list from NuGet, keeps whatever assessments already
 	/// existed for repositories that are unchanged, and fans out re-assessment across the rest.
 	/// </summary>
@@ -333,18 +352,7 @@ public sealed partial class WorkExecutors
 				github).ConfigureAwait(false);
 			SayUnreadNuspecs();
 
-			var existingByRepository = (cache.GetCachedRows() ?? [])
-				.Where(r => r.Assessment is not null)
-				.ToDictionary(r => r.RepositoryFullName, StringComparer.OrdinalIgnoreCase);
-
-			foreach (var row in freshRows)
-			{
-				if (existingByRepository.TryGetValue(row.RepositoryFullName, out var existing))
-				{
-					row.Assessment = existing.Assessment;
-					row.CategorySummaries = existing.CategorySummaries;
-				}
-			}
+			KeepExistingAssessments(freshRows);
 
 			cache.Update(freshRows);
 

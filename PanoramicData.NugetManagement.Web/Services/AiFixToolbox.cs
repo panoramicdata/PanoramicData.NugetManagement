@@ -106,21 +106,28 @@ public sealed class AiFixToolbox(
 			return null;
 		}
 
-		if (_writable?.Contains(relativePath) == true)
+		if (IsWritableFile(relativePath))
 		{
 			return null;
 		}
 
-		if (_writableFolders?.Any(folder => relativePath.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) == true)
+		if (IsInWritableFolder(relativePath))
 		{
 			return RefuseExistingFile(relativePath);
 		}
 
-		var allowed = (_writable ?? []).Order(StringComparer.Ordinal)
-			.Concat((_writableFolders ?? []).Select(folder => folder + "…"));
-
-		return Error($"You may not write '{relativePath}'. This session may only write: {string.Join(", ", allowed)}.");
+		return Error($"You may not write '{relativePath}'. This session may only write: {string.Join(", ", WritableSummary())}.");
 	}
+
+	private bool IsWritableFile(string relativePath)
+		=> _writable?.Contains(relativePath) == true;
+
+	private bool IsInWritableFolder(string relativePath)
+		=> _writableFolders?.Any(folder => relativePath.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) == true;
+
+	private IEnumerable<string> WritableSummary()
+		=> (_writable ?? []).Order(StringComparer.Ordinal)
+			.Concat((_writableFolders ?? []).Select(folder => folder + "…"));
 
 	/// <summary>
 	/// New files only: a file this session created may be edited again, one that was already there may

@@ -48,6 +48,26 @@ public static class NbgvVersionReader
 	/// <param name="json">The stdout of `nbgv get-version -f json`.</param>
 	public static string? ReadVersion(string? json)
 	{
+		if (ParseObject(json) is not { } root || !HasVersionFile(root))
+		{
+			return null;
+		}
+
+		// NuGetPackageVersion is the one a release would actually publish. The three version fields
+		// agree on a plain release build and diverge on a prerelease, where this is the one that
+		// carries the prerelease tag — and so the one worth comparing with a tag.
+		return root.TryGetProperty("NuGetPackageVersion", out var version)
+			&& version.ValueKind is JsonValueKind.String
+			&& !string.IsNullOrWhiteSpace(version.GetString())
+				? version.GetString()
+				: null;
+	}
+
+	/// <summary>
+	/// The root object of nbgv's output, or null when it is not a JSON object.
+	/// </summary>
+	private static JsonElement? ParseObject(string? json)
+	{
 		if (string.IsNullOrWhiteSpace(json))
 		{
 			return null;
@@ -65,26 +85,14 @@ public static class NbgvVersionReader
 			return null;
 		}
 
-		if (root.ValueKind is not JsonValueKind.Object)
-		{
-			return null;
-		}
-
-		// nbgv answers for a repository with no version.json too, with a version nothing asked for.
-		// Compared against a tag, that number is an invention.
-		if (!root.TryGetProperty("VersionFileFound", out var found)
-			|| found.ValueKind is not JsonValueKind.True)
-		{
-			return null;
-		}
-
-		// NuGetPackageVersion is the one a release would actually publish. The three version fields
-		// agree on a plain release build and diverge on a prerelease, where this is the one that
-		// carries the prerelease tag — and so the one worth comparing with a tag.
-		return root.TryGetProperty("NuGetPackageVersion", out var version)
-			&& version.ValueKind is JsonValueKind.String
-			&& !string.IsNullOrWhiteSpace(version.GetString())
-				? version.GetString()
-				: null;
+		return root.ValueKind is JsonValueKind.Object ? root : null;
 	}
+
+	/// <summary>
+	/// nbgv answers for a repository with no version.json too, with a version nothing asked for.
+	/// Compared against a tag, that number is an invention.
+	/// </summary>
+	private static bool HasVersionFile(JsonElement root)
+		=> root.TryGetProperty("VersionFileFound", out var found)
+			&& found.ValueKind is JsonValueKind.True;
 }

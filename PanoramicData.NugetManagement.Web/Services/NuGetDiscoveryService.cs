@@ -53,7 +53,25 @@ public class NuGetDiscoveryService
 			return [];
 		}
 
+		var results = await SearchAllAsync(searchResource, owner, canonicalNames, cancellationToken).ConfigureAwait(false);
 
+		// Retired packages are not part of the estate. The search API includes unlisted packages in its
+		// answer and offers no field saying which, so each one is asked.
+		var listed = await KeepListedAsync(results, package => package.PackageId, IsPackageListedAsync, cancellationToken)
+			.ConfigureAwait(false);
+
+		LogOutcome(owner, results, listed);
+
+		_logger.LogInformation("Found {Count} packages for owner '{Owner}'.", listed.Count, owner);
+		return [.. listed.OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)];
+	}
+
+	private async Task<List<NuGetPackageInfo>> SearchAllAsync(
+		PackageSearchResource searchResource,
+		string owner,
+		ICanonicalRepositoryLookup? canonicalNames,
+		CancellationToken cancellationToken)
+	{
 		var results = new List<NuGetPackageInfo>();
 		var skip = 0;
 		const int take = 100;
@@ -74,56 +92,7 @@ public class NuGetDiscoveryService
 				break;
 			}
 
-			// Throttled so a burst of per-package requests does not look like an attack.
-			var resolved = new NuGetPackageInfo[batch.Count];
-
-			await Parallel.ForEachAsync(
-				Enumerable.Range(0, batch.Count),
-				new ParallelOptions
-				{
-					MaxDegreeOfParallelism = 8,
-					CancellationToken = cancellationToken
-				},
-				async (index, token) =>
-				{
-					var result = batch[index];
-					var resolution = await _resolver.ResolveAsync(
-						result.Identity.Id,
-						result.Identity.Version.ToNormalizedString(),
-						result.ProjectUrl?.ToString(),
-						token).ConfigureAwait(false);
-
-					var declaredOwner = GitHubRepositoryUrl.Owner(resolution.RepositoryUrl);
-					var declaredName = GitHubRepositoryUrl.Name(resolution.RepositoryUrl);
-
-					// What the package declared is what somebody typed. What GitHub answers is what the
-					// repository is called, and the Codacy lookup, the clone directory and the clone's
-					// remote all inherit whichever one of those we keep.
-					var canonical = declaredOwner is null || declaredName is null || canonicalNames is null
-						? null
-						: await canonicalNames
-							.GetFullNameAsync(declaredOwner, declaredName, token)
-							.ConfigureAwait(false);
-
-					var canonicalParts = canonical?.Split('/');
-
-					resolved[index] = new NuGetPackageInfo
-					{
-						PackageId = result.Identity.Id,
-						LatestVersion = result.Identity.Version.ToNormalizedString(),
-						Organization = owner,
-						RepositoryUrl = canonical is null
-							? resolution.RepositoryUrl
-							: $"https://github.com/{canonical}",
-						RepositoryOwner = canonicalParts is { Length: 2 } ? canonicalParts[0] : declaredOwner,
-						RepositoryName = canonicalParts is { Length: 2 } ? canonicalParts[1] : declaredName,
-						DeclaredRepositoryUrl = resolution.RepositoryUrl,
-						ResolutionOutcome = resolution.Outcome,
-						ResolutionError = resolution.Error
-					};
-				}).ConfigureAwait(false);
-
-			results.AddRange(resolved);
+			results.AddRange(await ResolveBatchAsync(batch, owner, canonicalNames, cancellationToken).ConfigureAwait(false));
 
 			skip += take;
 
@@ -133,11 +102,93 @@ public class NuGetDiscoveryService
 			}
 		}
 
-		// Retired packages are not part of the estate. The search API includes unlisted packages in its
-		// answer and offers no field saying which, so each one is asked.
-		var listed = await KeepListedAsync(results, package => package.PackageId, IsPackageListedAsync, cancellationToken)
+		return results;
+	}
+
+	/// <summary>
+	/// Resolves where each package of a batch lives. Throttled so a burst of per-package requests does
+	/// not look like an attack.
+	/// </summary>
+	private async Task<NuGetPackageInfo[]> ResolveBatchAsync(
+		List<IPackageSearchMetadata> batch,
+		string owner,
+		ICanonicalRepositoryLookup? canonicalNames,
+		CancellationToken cancellationToken)
+	{
+		var resolved = new NuGetPackageInfo[batch.Count];
+
+		await Parallel.ForEachAsync(
+			Enumerable.Range(0, batch.Count),
+			new ParallelOptions
+			{
+				MaxDegreeOfParallelism = 8,
+				CancellationToken = cancellationToken
+			},
+			async (index, token) => resolved[index] = await DescribePackageAsync(batch[index], owner, canonicalNames, token).ConfigureAwait(false))
 			.ConfigureAwait(false);
 
+		return resolved;
+	}
+
+	private async Task<NuGetPackageInfo> DescribePackageAsync(
+		IPackageSearchMetadata result,
+		string owner,
+		ICanonicalRepositoryLookup? canonicalNames,
+		CancellationToken cancellationToken)
+	{
+		var resolution = await _resolver.ResolveAsync(
+			result.Identity.Id,
+			result.Identity.Version.ToNormalizedString(),
+			result.ProjectUrl?.ToString(),
+			cancellationToken).ConfigureAwait(false);
+
+		var declaredOwner = GitHubRepositoryUrl.Owner(resolution.RepositoryUrl);
+		var declaredName = GitHubRepositoryUrl.Name(resolution.RepositoryUrl);
+
+		var canonical = await FindCanonicalNameAsync(declaredOwner, declaredName, canonicalNames, cancellationToken).ConfigureAwait(false);
+		var (repositoryOwner, repositoryName) = SplitCanonical(canonical, declaredOwner, declaredName);
+
+		return new NuGetPackageInfo
+		{
+			PackageId = result.Identity.Id,
+			LatestVersion = result.Identity.Version.ToNormalizedString(),
+			Organization = owner,
+			RepositoryUrl = canonical is null
+				? resolution.RepositoryUrl
+				: $"https://github.com/{canonical}",
+			RepositoryOwner = repositoryOwner,
+			RepositoryName = repositoryName,
+			DeclaredRepositoryUrl = resolution.RepositoryUrl,
+			ResolutionOutcome = resolution.Outcome,
+			ResolutionError = resolution.Error
+		};
+	}
+
+	/// <summary>
+	/// What the package declared is what somebody typed. What GitHub answers is what the
+	/// repository is called, and the Codacy lookup, the clone directory and the clone's
+	/// remote all inherit whichever one of those we keep.
+	/// </summary>
+	private static async Task<string?> FindCanonicalNameAsync(
+		string? declaredOwner,
+		string? declaredName,
+		ICanonicalRepositoryLookup? canonicalNames,
+		CancellationToken cancellationToken)
+		=> declaredOwner is null || declaredName is null || canonicalNames is null
+			? null
+			: await canonicalNames
+				.GetFullNameAsync(declaredOwner, declaredName, cancellationToken)
+				.ConfigureAwait(false);
+
+	private static (string? Owner, string? Name) SplitCanonical(string? canonical, string? declaredOwner, string? declaredName)
+	{
+		var parts = canonical?.Split('/');
+
+		return parts is { Length: 2 } ? (parts[0], parts[1]) : (declaredOwner, declaredName);
+	}
+
+	private void LogOutcome(string owner, List<NuGetPackageInfo> results, List<NuGetPackageInfo> listed)
+	{
 		if (listed.Count < results.Count)
 		{
 			_logger.LogInformation(
@@ -162,9 +213,6 @@ public class NuGetDiscoveryService
 				owner,
 				string.Join(", ", unresolved));
 		}
-
-		_logger.LogInformation("Found {Count} packages for owner '{Owner}'.", listed.Count, owner);
-		return [.. listed.OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)];
 	}
 
 	/// <summary>
@@ -221,7 +269,13 @@ public class NuGetDiscoveryService
 	/// <summary>
 	/// Checks whether a package is still listed (not deprecated/de-listed) on NuGet.
 	/// </summary>
-	public async Task<bool> IsPackageListedAsync(string packageId, CancellationToken cancellationToken = default)
+	public Task<bool> IsPackageListedAsync(string packageId)
+		=> IsPackageListedAsync(packageId, CancellationToken.None);
+
+	/// <summary>
+	/// Checks whether a package is still listed (not deprecated/de-listed) on NuGet.
+	/// </summary>
+	public async Task<bool> IsPackageListedAsync(string packageId, CancellationToken cancellationToken)
 	{
 		try
 		{
