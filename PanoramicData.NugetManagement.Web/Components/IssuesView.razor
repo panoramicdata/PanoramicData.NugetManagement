@@ -312,10 +312,12 @@
 	/// </summary>
 	private RunTracker? _activeRun;
 
+	private IDisposable? _completionSubscription;
+
 	protected override void OnInitialized()
 	{
 		LoadView();
-		Runner.ItemCompleted += OnItemCompleted;
+		_completionSubscription = Runner.SubscribeToCompletions(OnItemCompleted);
 	}
 
 	/// <summary>
@@ -449,7 +451,7 @@
 
 	public void Dispose()
 	{
-		Runner.ItemCompleted -= OnItemCompleted;
+		_completionSubscription?.Dispose();
 	}
 
 	/// <summary>

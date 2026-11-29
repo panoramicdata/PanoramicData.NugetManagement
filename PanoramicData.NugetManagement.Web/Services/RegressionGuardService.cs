@@ -20,8 +20,11 @@ public sealed class RegressionGuardService(
 	private readonly ConcurrentDictionary<string, string> _lastVerified = new(StringComparer.OrdinalIgnoreCase);
 	private readonly ConcurrentDictionary<string, RepoGuardStatus> _statuses = new(StringComparer.OrdinalIgnoreCase);
 
-	/// <summary>Raised whenever a repository's guard status changes.</summary>
-	public event Action? StatusesChanged;
+	private readonly Subscribers _subscribers = new();
+
+	/// <summary>Calls <paramref name="handler"/> whenever a repository's guard status changes.</summary>
+	/// <returns>Dispose to stop listening.</returns>
+	public IDisposable SubscribeToStatusChanges(Action handler) => _subscribers.Add(handler);
 
 	/// <summary>A snapshot of current guard statuses, most recently updated first.</summary>
 	public IReadOnlyList<RepoGuardStatus> Statuses => [.. _statuses.Values.OrderByDescending(s => s.UpdatedUtc)];
@@ -166,6 +169,6 @@ public sealed class RegressionGuardService(
 		status.State = state;
 		status.Message = message;
 		status.UpdatedUtc = DateTimeOffset.UtcNow;
-		StatusesChanged?.Invoke();
+		_subscribers.Notify();
 	}
 }

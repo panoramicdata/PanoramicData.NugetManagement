@@ -48,8 +48,11 @@ public sealed class WorkRunnerService(
 	/// </remarks>
 	private const int SaveDelayMilliseconds = 250;
 
-	/// <summary>Raised when an item finishes, so open circuits can refresh what it changed.</summary>
-	public event Action<WorkItem>? ItemCompleted;
+	private readonly Subscribers<WorkItem> _completionSubscribers = new();
+
+	/// <summary>Calls <paramref name="handler"/> when an item finishes, so open circuits can refresh what it changed.</summary>
+	/// <returns>Dispose to stop listening.</returns>
+	public IDisposable SubscribeToCompletions(Action<WorkItem> handler) => _completionSubscribers.Add(handler);
 
 	/// <inheritdoc />
 	public override Task StartAsync(CancellationToken cancellationToken)
@@ -233,7 +236,7 @@ public sealed class WorkRunnerService(
 	{
 		try
 		{
-			ItemCompleted?.Invoke(item);
+			_completionSubscribers.Notify(item);
 		}
 		catch (Exception ex)
 		{
