@@ -56,96 +56,129 @@ public sealed partial class PackageIconRemediation : IRemediation
 
 		if (!File.Exists(projectPath))
 		{
-			onOutput?.Invoke($"⏭️ [META-05] {project} does not exist — skipping.");
+			RemediationHelpers.Say(onOutput, $"⏭️ [META-05] {project} does not exist — skipping.");
 			return;
 		}
 
-		var folder = Path.GetDirectoryName(projectPath)!;
-		var logoPath = Path.Combine(folder, IconFileName);
-
-		if (!File.Exists(logoPath))
+		if (!EnsureLogo(localPath, project, projectPath, applied, onOutput))
 		{
-			using var logo = OpenLogo();
-
-			if (logo is null)
-			{
-				onOutput?.Invoke("❌ [META-05] The logo is not embedded in this build, so none can be added.");
-				return;
-			}
-
-			using var target = File.Create(logoPath);
-			logo.CopyTo(target);
-
-			applied.Add(Path.GetRelativePath(localPath, logoPath).Replace('\\', '/'));
-			onOutput?.Invoke($"✅ [META-05] Added {IconFileName} beside {project}");
+			return;
 		}
 
 		// Edited as text rather than parsed and re-saved, so that everything the file already says stays
 		// byte for byte as it was. A round trip through an XML document reflows whitespace, and the
 		// resulting diff buries the two lines that matter.
-		var bytes = File.ReadAllBytes(projectPath);
-		var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-		var text = new System.Text.UTF8Encoding(bom).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+		var (text, bom) = ReadProject(projectPath);
 		var nl = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-		var changed = false;
 
-		if (!PackageIconPattern().IsMatch(text))
-		{
-			var close = FirstPropertyGroupClose().Match(text);
+		var edited = AddPackageIconProperty(text, nl, project, onOutput);
+		edited = edited is null ? null : AddPackedIconItem(edited, nl, project, onOutput);
 
-			if (close.Success)
-			{
-				var indent = close.Groups["indent"].Value;
-				var unit = indent.Contains('\t', StringComparison.Ordinal) ? "\t" : "  ";
-
-				text = text.Insert(close.Index, $"{indent}{unit}<PackageIcon>{IconFileName}</PackageIcon>{nl}");
-			}
-			else
-			{
-				var open = text.IndexOf('>', StringComparison.Ordinal);
-				var end = text.IndexOf("</Project>", StringComparison.Ordinal);
-
-				if (open < 0 || end < 0)
-				{
-					onOutput?.Invoke($"❌ [META-05] {project} has no <Project> element to add a property to.");
-					return;
-				}
-
-				text = text.Insert(
-					end,
-					$"  <PropertyGroup>{nl}    <PackageIcon>{IconFileName}</PackageIcon>{nl}  </PropertyGroup>{nl}");
-			}
-
-			changed = true;
-		}
-
-		if (!PackedIconPattern().IsMatch(text))
-		{
-			var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
-
-			if (end < 0)
-			{
-				onOutput?.Invoke($"❌ [META-05] {project} has no closing </Project> to add an item before.");
-				return;
-			}
-
-			var lead = end > 0 && text[end - 1] != '\n' ? nl : string.Empty;
-
-			text = text.Insert(
-				end,
-				$"{lead}  <ItemGroup>{nl}    <None Include=\"{IconFileName}\" Pack=\"true\" PackagePath=\"\\\" />{nl}  </ItemGroup>{nl}");
-			changed = true;
-		}
-
-		if (!changed)
+		if (edited is null || edited == text)
 		{
 			return;
 		}
 
-		File.WriteAllText(projectPath, text, new System.Text.UTF8Encoding(bom));
+		File.WriteAllText(projectPath, edited, new System.Text.UTF8Encoding(bom));
 
 		applied.Add(project);
-		onOutput?.Invoke($"✅ [META-05] Set PackageIcon and packed {IconFileName} in {project}");
+		RemediationHelpers.Say(onOutput, $"✅ [META-05] Set PackageIcon and packed {IconFileName} in {project}");
+	}
+
+	/// <summary>
+	/// Puts the logo beside the project when it is not already there. False when it cannot be added.
+	/// </summary>
+	private static bool EnsureLogo(string localPath, string project, string projectPath, List<string> applied, Action<string>? onOutput)
+	{
+		var logoPath = Path.Combine(Path.GetDirectoryName(projectPath)!, IconFileName);
+
+		if (File.Exists(logoPath))
+		{
+			return true;
+		}
+
+		using var logo = OpenLogo();
+
+		if (logo is null)
+		{
+			RemediationHelpers.Say(onOutput, "❌ [META-05] The logo is not embedded in this build, so none can be added.");
+			return false;
+		}
+
+		using var target = File.Create(logoPath);
+		logo.CopyTo(target);
+
+		applied.Add(Path.GetRelativePath(localPath, logoPath).Replace('\\', '/'));
+		RemediationHelpers.Say(onOutput, $"✅ [META-05] Added {IconFileName} beside {project}");
+		return true;
+	}
+
+	private static (string Text, bool Bom) ReadProject(string projectPath)
+	{
+		var bytes = File.ReadAllBytes(projectPath);
+		var bom = bytes is [0xEF, 0xBB, 0xBF, ..];
+		var skip = bom ? 3 : 0;
+
+		return (new System.Text.UTF8Encoding(bom).GetString(bytes, skip, bytes.Length - skip), bom);
+	}
+
+	/// <summary>
+	/// The text with a PackageIcon property, or null when there is no project element to add one to.
+	/// </summary>
+	private static string? AddPackageIconProperty(string text, string nl, string project, Action<string>? onOutput)
+	{
+		if (PackageIconPattern().IsMatch(text))
+		{
+			return text;
+		}
+
+		var close = FirstPropertyGroupClose().Match(text);
+
+		if (close.Success)
+		{
+			var indent = close.Groups["indent"].Value;
+			var unit = indent.Contains('\t', StringComparison.Ordinal) ? "\t" : "  ";
+
+			return text.Insert(close.Index, $"{indent}{unit}<PackageIcon>{IconFileName}</PackageIcon>{nl}");
+		}
+
+		var open = text.IndexOf('>', StringComparison.Ordinal);
+		var end = text.IndexOf("</Project>", StringComparison.Ordinal);
+
+		if (open < 0 || end < 0)
+		{
+			RemediationHelpers.Say(onOutput, $"❌ [META-05] {project} has no <Project> element to add a property to.");
+			return null;
+		}
+
+		return text.Insert(
+			end,
+			$"  <PropertyGroup>{nl}    <PackageIcon>{IconFileName}</PackageIcon>{nl}  </PropertyGroup>{nl}");
+	}
+
+	/// <summary>
+	/// The text with an item that packs the logo, or null when there is no closing project element.
+	/// </summary>
+	private static string? AddPackedIconItem(string text, string nl, string project, Action<string>? onOutput)
+	{
+		if (PackedIconPattern().IsMatch(text))
+		{
+			return text;
+		}
+
+		var end = text.LastIndexOf("</Project>", StringComparison.Ordinal);
+
+		if (end < 0)
+		{
+			RemediationHelpers.Say(onOutput, $"❌ [META-05] {project} has no closing </Project> to add an item before.");
+			return null;
+		}
+
+		var lead = end > 0 && text[end - 1] != '\n' ? nl : string.Empty;
+
+		return text.Insert(
+			end,
+			$"{lead}  <ItemGroup>{nl}    <None Include=\"{IconFileName}\" Pack=\"true\" PackagePath=\"\\\" />{nl}  </ItemGroup>{nl}");
 	}
 
 	[GeneratedRegex(@"<PackageIcon\s*>", RegexOptions.IgnoreCase)]

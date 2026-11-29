@@ -85,7 +85,7 @@ public abstract class RuleBase : IRule
 	/// <param name="remediation">Optional remediation guidance.</param>
 	/// <returns>A failing RuleResult.</returns>
 	[Obsolete("Use Fail(string, RuleAdvisory) instead.")]
-	protected RuleResult Fail(string message, string? remediation = null) => new()
+	protected RuleResult Fail(string message, string? remediation) => new()
 	{
 		RuleId = RuleId,
 		RuleName = RuleName,
@@ -139,26 +139,25 @@ public abstract class RuleBase : IRule
 	/// none to check.
 	/// </summary>
 	/// <param name="context">The repository being assessed.</param>
-	/// <param name="packableProjects">Every project the repository publishes.</param>
 	/// <returns>
 	/// Null when there is work to do, or the result the caller should return: a pass for a repository
 	/// that publishes nothing, and not-applicable when no project declares itself published — that
 	/// case is PKG-10's to report, and reporting it as a pass here is what hid it.
 	/// </returns>
-	protected RuleResult? PackagingCheckApplies(RepositoryContext context, out List<string> packableProjects)
+	protected (RuleResult? Result, List<string> PackableProjects) PackagingCheckApplies(RepositoryContext context)
 	{
-		packableProjects = [];
-
 		if (!context.Options.IsPackable)
 		{
-			return Pass("Repository is not packable — skipping.");
+			return (Pass("Repository is not packable — skipping."), []);
 		}
 
-		packableProjects = [.. context.FindPackableProjectFiles()];
+		List<string> packableProjects = [.. context.FindPackableProjectFiles()];
 
-		return packableProjects.Count == 0
-			? NotApplicable("No project declares itself published to NuGet — see PKG-10.")
-			: null;
+		return (
+			packableProjects.Count == 0
+				? NotApplicable("No project declares itself published to NuGet — see PKG-10.")
+				: null,
+			packableProjects);
 	}
 
 	/// <summary>

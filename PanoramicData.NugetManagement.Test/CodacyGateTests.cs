@@ -249,6 +249,9 @@ public class CodacyGateTests(ITestOutputHelper output) : TestWithOutput(output)
 	private sealed class ThrowingService : ICodacyFileGradeService
 	{
 		public Task<CodacyFileGradeReport> GetGradesAsync(string apiToken, string organizationName, string repositoryName, string? branch, CancellationToken cancellationToken)
-			=> throw new InvalidOperationException("Codacy unreachable");
+		{
+			FakeArguments.Accept(apiToken, organizationName, repositoryName, branch, cancellationToken);
+			throw new InvalidOperationException("Codacy unreachable");
+		}
 	}
 }

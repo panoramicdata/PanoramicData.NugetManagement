@@ -198,9 +198,9 @@ public class GovernanceLedgerTests(ITestOutputHelper output) : TestWithOutput(ou
 
 		ledger.Query().Select(e => e.Seq).Should().Equal(3, 2, 1);
 		ledger.Query(kind: "push").Select(e => e.Seq).Should().Equal(3, 1);
-		ledger.Query(repository: "o/b").Select(e => e.Seq).Should().Equal(3, 2);
-		ledger.Query(take: 1).Single().Seq.Should().Be(3);
-		ledger.Query(beforeSeq: 3).Select(e => e.Seq).Should().Equal(2, 1);
+		ledger.Query(null, "o/b").Select(e => e.Seq).Should().Equal(3, 2);
+		ledger.Query(null, null, 1, null).Single().Seq.Should().Be(3);
+		ledger.Query(null, null, 100, 3).Select(e => e.Seq).Should().Equal(2, 1);
 	}
 
 	[Fact]

@@ -90,16 +90,7 @@ public class IdeDetectionService
 	/// <param name="localPath">The local repository path to open.</param>
 	internal IdeLaunchResult OpenInIde(InstalledIde ide, string localPath)
 	{
-		// Find a .slnx or .sln file in the local path
-		string? targetPath = null;
-
-		if (ide.OpensSolutionFiles)
-		{
-			targetPath = Directory.EnumerateFiles(localPath, "*.slnx").FirstOrDefault()
-				?? Directory.EnumerateFiles(localPath, "*.sln").FirstOrDefault();
-		}
-
-		targetPath ??= localPath;
+		var targetPath = FindTargetPath(ide, localPath);
 
 		_logger.LogInformation("OpenInIde requested: IdeId={IdeId}, DisplayName={DisplayName}, ExecutablePath={ExecutablePath}, LocalPath={LocalPath}, TargetPath={TargetPath}",
 			ide.Id,
@@ -108,32 +99,10 @@ public class IdeDetectionService
 			localPath,
 			targetPath);
 
-		DetachedProcess? process;
-		try
-		{
-			// Detached, so the IDE - and any AI session running inside it - survives this app stopping or crashing.
-			process = DetachedProcessLauncher.Start(ide.ExecutablePath, targetPath, localPath, _logger);
-		}
-		catch (Exception ex)
-		{
-			_logger.LogError(ex, "OpenInIde failed to start process for IdeId={IdeId} at {ExecutablePath}", ide.Id, ide.ExecutablePath);
-			return IdeLaunchResult.Failed(
-				ide.Id,
-				ide.DisplayName,
-				ide.ExecutablePath,
-				targetPath,
-				$"Failed to start process: {ex.Message}");
-		}
-
+		var (process, failure) = StartProcess(ide, localPath, targetPath);
 		if (process is null)
 		{
-			_logger.LogWarning("OpenInIde could not start a process for IdeId={IdeId} at {ExecutablePath}", ide.Id, ide.ExecutablePath);
-			return IdeLaunchResult.Failed(
-				ide.Id,
-				ide.DisplayName,
-				ide.ExecutablePath,
-				targetPath,
-				"The IDE process could not be started.");
+			return failure!;
 		}
 
 		_logger.LogInformation("OpenInIde process launched: IdeId={IdeId}, PID={Pid}", ide.Id, process.Id);
@@ -147,137 +116,223 @@ public class IdeDetectionService
 
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 		{
-			try
-			{
-				// Wait briefly for the main window to appear, then bring it to foreground.
-				var sw = Stopwatch.StartNew();
-				nint mainWindowHandle = nint.Zero;
-
-				while (sw.ElapsedMilliseconds < 5_000)
-				{
-					process.Refresh();
-					if (process.HasExited)
-					{
-						process.WaitForExit(250);
-						var exitCode = process.ExitCode;
-						string? errorOutput = null;
-
-						if (exitCode == 0 && IsSingleInstanceLauncherIde(ide.Id))
-						{
-							if (TryFindExistingIdeWindow(ide.ExecutablePath, out var existingWindowHandle))
-							{
-								var showResult = ShowWindow(existingWindowHandle, SW_SHOWMAXIMIZED);
-								var setForegroundResult = SetForegroundWindow(existingWindowHandle);
-
-								Thread.Sleep(150);
-
-								var foregroundWindow = GetForegroundWindow();
-								uint foregroundPid = 0;
-								if (foregroundWindow != nint.Zero)
-								{
-									_ = GetWindowThreadProcessId(foregroundWindow, out foregroundPid);
-								}
-
-								result = result with
-								{
-									MainWindowHandle = existingWindowHandle,
-									ShowWindowSucceeded = showResult,
-									SetForegroundSucceeded = setForegroundResult,
-									ForegroundProcessId = foregroundPid,
-									IsLaunchedProcessForeground = setForegroundResult,
-									DiagnosticMessage = "Launcher process exited with code 0; reused existing IDE window."
-								};
-							}
-							else
-							{
-								result = result with
-								{
-									DiagnosticMessage = "Launcher process exited with code 0 before window detection. This can be normal for VS Code when it reuses an existing instance."
-								};
-							}
-
-							break;
-						}
-
-						var diagnosticMessage = $"Process exited before creating a visible main window. Exit code: {exitCode}."
-							+ (string.IsNullOrWhiteSpace(errorOutput)
-								? " No error output was captured."
-								: $" Error: {errorOutput}");
-
-						_logger.LogWarning("OpenInIde launched process exited quickly: IdeId={IdeId}, PID={Pid}, ElapsedMs={ElapsedMs}", ide.Id, process.Id, sw.ElapsedMilliseconds);
-						result = result with
-						{
-							ExitedQuickly = true,
-							ExitCode = exitCode,
-							ErrorOutput = errorOutput,
-							DiagnosticMessage = diagnosticMessage
-						};
-						break;
-					}
-
-					mainWindowHandle = process.MainWindowHandle;
-					if (mainWindowHandle != nint.Zero)
-					{
-						break;
-					}
-
-					Thread.Sleep(100);
-				}
-
-				if (mainWindowHandle != nint.Zero)
-				{
-					var showResult = ShowWindow(mainWindowHandle, SW_SHOWMAXIMIZED);
-					var setForegroundResult = SetForegroundWindow(mainWindowHandle);
-
-					Thread.Sleep(150);
-
-					var foregroundWindow = GetForegroundWindow();
-					uint foregroundPid = 0;
-					if (foregroundWindow != nint.Zero)
-					{
-						_ = GetWindowThreadProcessId(foregroundWindow, out foregroundPid);
-					}
-
-					var isForeground = foregroundPid == process.Id;
-					result = result with
-					{
-						MainWindowHandle = mainWindowHandle,
-						ShowWindowSucceeded = showResult,
-						SetForegroundSucceeded = setForegroundResult,
-						ForegroundProcessId = foregroundPid,
-						IsLaunchedProcessForeground = isForeground,
-						DiagnosticMessage = isForeground
-							? "Launched IDE window is in the foreground."
-							: "Launched IDE window is not the foreground window."
-					};
-
-					_logger.LogInformation(
-						"OpenInIde foreground check: IdeId={IdeId}, PID={Pid}, MainWindowHandle={MainWindowHandle}, ShowWindow={ShowWindow}, SetForeground={SetForeground}, ForegroundPid={ForegroundPid}, IsForeground={IsForeground}",
-						ide.Id,
-						process.Id,
-						mainWindowHandle,
-						showResult,
-						setForegroundResult,
-						foregroundPid,
-						isForeground);
-				}
-				else if (!result.ExitedQuickly)
-				{
-					result = result with { DiagnosticMessage = "Could not find a main window handle for the launched process within timeout." };
-					_logger.LogWarning("OpenInIde could not resolve main window handle: IdeId={IdeId}, PID={Pid}", ide.Id, process.Id);
-				}
-			}
-			catch (Exception ex)
-			{
-				_logger.LogWarning(ex, "OpenInIde foreground handling failed: IdeId={IdeId}, PID={Pid}", ide.Id, process.Id);
-				result = result with { DiagnosticMessage = $"Foreground check failed: {ex.Message}" };
-			}
+			result = BringToForeground(ide, process, result);
 		}
 
 		// Releases this app's handle on the IDE; it does not terminate it.
 		process.Dispose();
 
 		return result;
+	}
+
+	/// <summary>
+	/// The solution file to open when the IDE opens them, else the folder itself.
+	/// </summary>
+	private static string FindTargetPath(InstalledIde ide, string localPath)
+	{
+		// Find a .slnx or .sln file in the local path
+		string? targetPath = null;
+
+		if (ide.OpensSolutionFiles)
+		{
+			targetPath = Directory.EnumerateFiles(localPath, "*.slnx").FirstOrDefault()
+				?? Directory.EnumerateFiles(localPath, "*.sln").FirstOrDefault();
+		}
+
+		return targetPath ?? localPath;
+	}
+
+	/// <summary>
+	/// Starts the IDE. The process is null when it could not be started, and the failure says why.
+	/// </summary>
+	private (DetachedProcess? Process, IdeLaunchResult? Failure) StartProcess(InstalledIde ide, string localPath, string targetPath)
+	{
+		DetachedProcess? process;
+		try
+		{
+			// Detached, so the IDE - and any AI session running inside it - survives this app stopping or crashing.
+			process = DetachedProcessLauncher.Start(ide.ExecutablePath, targetPath, localPath, _logger);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogError(ex, "OpenInIde failed to start process for IdeId={IdeId} at {ExecutablePath}", ide.Id, ide.ExecutablePath);
+			return (null, IdeLaunchResult.Failed(
+				ide.Id,
+				ide.DisplayName,
+				ide.ExecutablePath,
+				targetPath,
+				$"Failed to start process: {ex.Message}"));
+		}
+
+		if (process is null)
+		{
+			_logger.LogWarning("OpenInIde could not start a process for IdeId={IdeId} at {ExecutablePath}", ide.Id, ide.ExecutablePath);
+			return (null, IdeLaunchResult.Failed(
+				ide.Id,
+				ide.DisplayName,
+				ide.ExecutablePath,
+				targetPath,
+				"The IDE process could not be started."));
+		}
+
+		return (process, null);
+	}
+
+	private IdeLaunchResult BringToForeground(InstalledIde ide, DetachedProcess process, IdeLaunchResult result)
+	{
+		try
+		{
+			var (waited, mainWindowHandle) = WaitForMainWindow(ide, process, result);
+
+			if (mainWindowHandle != nint.Zero)
+			{
+				return FocusMainWindow(ide, process, mainWindowHandle, waited);
+			}
+
+			if (waited.ExitedQuickly)
+			{
+				return waited;
+			}
+
+			_logger.LogWarning("OpenInIde could not resolve main window handle: IdeId={IdeId}, PID={Pid}", ide.Id, process.Id);
+			return waited with { DiagnosticMessage = "Could not find a main window handle for the launched process within timeout." };
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "OpenInIde foreground handling failed: IdeId={IdeId}, PID={Pid}", ide.Id, process.Id);
+			return result with { DiagnosticMessage = $"Foreground check failed: {ex.Message}" };
+		}
+	}
+
+	/// <summary>
+	/// Waits briefly for the main window to appear. The handle is zero when none did, either because the
+	/// process exited first or because the wait ran out.
+	/// </summary>
+	private (IdeLaunchResult Result, nint Handle) WaitForMainWindow(InstalledIde ide, DetachedProcess process, IdeLaunchResult result)
+	{
+		var sw = Stopwatch.StartNew();
+		nint mainWindowHandle = nint.Zero;
+
+		while (sw.ElapsedMilliseconds < 5_000)
+		{
+			process.Refresh();
+			if (process.HasExited)
+			{
+				return (DescribeEarlyExit(ide, process, result, sw), nint.Zero);
+			}
+
+			mainWindowHandle = process.MainWindowHandle;
+			if (mainWindowHandle != nint.Zero)
+			{
+				break;
+			}
+
+			Thread.Sleep(100);
+		}
+
+		return (result, mainWindowHandle);
+	}
+
+	private IdeLaunchResult DescribeEarlyExit(InstalledIde ide, DetachedProcess process, IdeLaunchResult result, Stopwatch sw)
+	{
+		process.WaitForExit(250);
+		var exitCode = process.ExitCode;
+		string? errorOutput = null;
+
+		if (exitCode == 0 && IsSingleInstanceLauncherIde(ide.Id))
+		{
+			return ReuseExistingWindow(ide, result);
+		}
+
+		var diagnosticMessage = $"Process exited before creating a visible main window. Exit code: {exitCode}."
+			+ (string.IsNullOrWhiteSpace(errorOutput)
+				? " No error output was captured."
+				: $" Error: {errorOutput}");
+
+		_logger.LogWarning("OpenInIde launched process exited quickly: IdeId={IdeId}, PID={Pid}, ElapsedMs={ElapsedMs}", ide.Id, process.Id, sw.ElapsedMilliseconds);
+		return result with
+		{
+			ExitedQuickly = true,
+			ExitCode = exitCode,
+			ErrorOutput = errorOutput,
+			DiagnosticMessage = diagnosticMessage
+		};
+	}
+
+	/// <summary>
+	/// A single-instance launcher hands its folder to the window that is already open and exits, so the
+	/// window to bring forward is the existing one.
+	/// </summary>
+	private static IdeLaunchResult ReuseExistingWindow(InstalledIde ide, IdeLaunchResult result)
+	{
+		if (!TryFindExistingIdeWindow(ide.ExecutablePath, out var existingWindowHandle))
+		{
+			return result with
+			{
+				DiagnosticMessage = "Launcher process exited with code 0 before window detection. This can be normal for VS Code when it reuses an existing instance."
+			};
+		}
+
+		var (showResult, setForegroundResult, foregroundPid) = ActivateWindow(existingWindowHandle);
+
+		return result with
+		{
+			MainWindowHandle = existingWindowHandle,
+			ShowWindowSucceeded = showResult,
+			SetForegroundSucceeded = setForegroundResult,
+			ForegroundProcessId = foregroundPid,
+			IsLaunchedProcessForeground = setForegroundResult,
+			DiagnosticMessage = "Launcher process exited with code 0; reused existing IDE window."
+		};
+	}
+
+	private IdeLaunchResult FocusMainWindow(InstalledIde ide, DetachedProcess process, nint mainWindowHandle, IdeLaunchResult result)
+	{
+		var (showResult, setForegroundResult, foregroundPid) = ActivateWindow(mainWindowHandle);
+		var isForeground = foregroundPid == process.Id;
+
+		_logger.LogInformation(
+			"OpenInIde foreground check: IdeId={IdeId}, PID={Pid}, MainWindowHandle={MainWindowHandle}, ShowWindow={ShowWindow}, SetForeground={SetForeground}, ForegroundPid={ForegroundPid}, IsForeground={IsForeground}",
+			ide.Id,
+			process.Id,
+			mainWindowHandle,
+			showResult,
+			setForegroundResult,
+			foregroundPid,
+			isForeground);
+
+		return result with
+		{
+			MainWindowHandle = mainWindowHandle,
+			ShowWindowSucceeded = showResult,
+			SetForegroundSucceeded = setForegroundResult,
+			ForegroundProcessId = foregroundPid,
+			IsLaunchedProcessForeground = isForeground,
+			DiagnosticMessage = isForeground
+				? "Launched IDE window is in the foreground."
+				: "Launched IDE window is not the foreground window."
+		};
+	}
+
+	/// <summary>
+	/// Maximises a window and asks for it to be brought to the front, then reports what the system did
+	/// and which process owns the foreground afterwards.
+	/// </summary>
+	private static (bool Shown, bool SetForeground, uint ForegroundProcessId) ActivateWindow(nint handle)
+	{
+		var showResult = ShowWindow(handle, SW_SHOWMAXIMIZED);
+		var setForegroundResult = SetForegroundWindow(handle);
+
+		Thread.Sleep(150);
+
+		var foregroundWindow = GetForegroundWindow();
+		uint foregroundPid = 0;
+		if (foregroundWindow != nint.Zero)
+		{
+			_ = GetWindowThreadProcessId(foregroundWindow, out foregroundPid);
+		}
+
+		return (showResult, setForegroundResult, foregroundPid);
 	}
 
 	private static bool IsSingleInstanceLauncherIde(string ideId)

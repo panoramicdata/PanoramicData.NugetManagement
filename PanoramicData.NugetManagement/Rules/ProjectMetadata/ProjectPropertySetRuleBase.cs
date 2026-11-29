@@ -16,7 +16,7 @@ public abstract class ProjectPropertySetRuleBase : RuleBase
 	/// <inheritdoc />
 	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
 	{
-		var notApplicable = PackagingCheckApplies(context, out var projects);
+		var (notApplicable, projects) = PackagingCheckApplies(context);
 		if (notApplicable is not null)
 		{
 			return Task.FromResult(notApplicable);

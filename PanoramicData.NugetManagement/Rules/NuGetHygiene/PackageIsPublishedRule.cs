@@ -51,7 +51,7 @@ public class PackageIsPublishedRule : RuleBase
 	/// <inheritdoc />
 	public override async Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
 	{
-		var earlyResult = PackagingCheckApplies(context, out var packableProjects);
+		var (earlyResult, packableProjects) = PackagingCheckApplies(context);
 		if (earlyResult is not null)
 		{
 			return earlyResult;

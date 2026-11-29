@@ -51,10 +51,12 @@ public static partial class GitHubActionVersion
 	/// <param name="content">The workflow content.</param>
 	/// <param name="actionName">The action, e.g. "actions/checkout".</param>
 	/// <param name="floorVersionSpec">The minimum acceptable version spec, e.g. "v6".</param>
-	/// <param name="usedMajor">The highest major version found, or null when the action is absent.</param>
-	public static bool UsesAtLeast(string content, string actionName, string floorVersionSpec, out int? usedMajor)
+	/// <returns>
+	/// Whether the floor is met, and the highest major version found, which is null when the action is absent.
+	/// </returns>
+	public static (bool MeetsFloor, int? UsedMajor) UsesAtLeast(string content, string actionName, string floorVersionSpec)
 	{
-		usedMajor = GetHighestUsedMajor(content, actionName);
-		return usedMajor is not null && usedMajor >= ParseMajor(floorVersionSpec);
+		var usedMajor = GetHighestUsedMajor(content, actionName);
+		return (usedMajor is not null && usedMajor >= ParseMajor(floorVersionSpec), usedMajor);
 	}
 }

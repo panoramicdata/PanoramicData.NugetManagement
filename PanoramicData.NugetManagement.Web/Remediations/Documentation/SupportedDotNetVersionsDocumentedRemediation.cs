@@ -37,28 +37,35 @@ public sealed partial class SupportedDotNetVersionsDocumentedRemediation : DataD
 		if (InsertPhrase(localPath, "README.md", phrase))
 		{
 			applied.Add("README.md");
-			onOutput?.Invoke($"✅ README.md: added \"{phrase}.\"");
+			RemediationHelpers.Say(onOutput, $"✅ README.md: added \"{phrase}.\"");
 		}
 
 		var current = SingleCurrentVersion(Strings(result, "supported_versions"));
 		if (current is null)
 		{
-			onOutput?.Invoke("ℹ️ Several versions (or a non-.NET family) are supported, so stale mentions are left for a person or the AI.");
+			RemediationHelpers.Say(onOutput, "ℹ️ Several versions (or a non-.NET family) are supported, so stale mentions are left for a person or the AI.");
 			return;
 		}
 
 		foreach (var file in Strings(result, "unsupported_mentions").Select(SourceFile).Distinct(StringComparer.OrdinalIgnoreCase))
 		{
-			if (RewriteMentions(localPath, file, current))
-			{
-				if (!applied.Contains(file, StringComparer.OrdinalIgnoreCase))
-				{
-					applied.Add(file);
-				}
-
-				onOutput?.Invoke($"✅ {file}: updated stale .NET versions to {current}");
-			}
+			RewriteStaleMentions(localPath, file, current, applied, onOutput);
 		}
+	}
+
+	private static void RewriteStaleMentions(string localPath, string file, string current, List<string> applied, Action<string>? onOutput)
+	{
+		if (!RewriteMentions(localPath, file, current))
+		{
+			return;
+		}
+
+		if (!applied.Contains(file, StringComparer.OrdinalIgnoreCase))
+		{
+			applied.Add(file);
+		}
+
+		RemediationHelpers.Say(onOutput, $"✅ {file}: updated stale .NET versions to {current}");
 	}
 
 	private static string? Phrase(RuleResult result)
@@ -91,30 +98,44 @@ public sealed partial class SupportedDotNetVersionsDocumentedRemediation : DataD
 	/// </summary>
 	private static bool InsertPhrase(string root, string relative, string phrase)
 	{
-		if (RepositoryFileText.Read(root, relative) is not var (text, encoding))
-		{
-			return false;
-		}
-
-		if (text.Contains(phrase, StringComparison.Ordinal))
+		if (RepositoryFileText.Read(root, relative) is not var (text, encoding)
+			|| text.Contains(phrase, StringComparison.Ordinal))
 		{
 			return false;
 		}
 
 		var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 		var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-		var title = lines.FindIndex(line => line.StartsWith("# ", StringComparison.Ordinal));
+		var insertAt = InsertionIndex(lines);
 
-		var insertAt = 0;
-		if (title >= 0)
+		lines.InsertRange(insertAt, PhraseBlock(lines, insertAt, phrase));
+		RepositoryFileText.Write(root, relative, string.Join(newline, lines), encoding);
+		return true;
+	}
+
+	/// <summary>
+	/// The line to insert at: after the title and any badge lines that follow it, or the top when there
+	/// is no title.
+	/// </summary>
+	private static int InsertionIndex(List<string> lines)
+	{
+		var title = lines.FindIndex(line => line.StartsWith("# ", StringComparison.Ordinal));
+		if (title < 0)
 		{
-			insertAt = title + 1;
-			while (insertAt < lines.Count && IsBlankOrBadge(lines[insertAt]))
-			{
-				insertAt++;
-			}
+			return 0;
 		}
 
+		var insertAt = title + 1;
+		while (insertAt < lines.Count && IsBlankOrBadge(lines[insertAt]))
+		{
+			insertAt++;
+		}
+
+		return insertAt;
+	}
+
+	private static List<string> PhraseBlock(List<string> lines, int insertAt, string phrase)
+	{
 		var block = new List<string>();
 		if (insertAt > 0 && lines[insertAt - 1].Trim().Length > 0)
 		{
@@ -127,9 +148,7 @@ public sealed partial class SupportedDotNetVersionsDocumentedRemediation : DataD
 			block.Add(string.Empty);
 		}
 
-		lines.InsertRange(insertAt, block);
-		RepositoryFileText.Write(root, relative, string.Join(newline, lines), encoding);
-		return true;
+		return block;
 	}
 
 	private static bool IsBlankOrBadge(string line)

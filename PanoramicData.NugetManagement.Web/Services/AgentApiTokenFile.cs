@@ -51,7 +51,14 @@ public static class AgentApiTokenFile
 	/// The token the API should use: the one configured explicitly, else the one in the file.
 	/// </summary>
 	/// <param name="configured">The setting or environment value.</param>
+	public static string? Resolve(string? configured)
+		=> Resolve(configured, null);
+
+	/// <summary>
+	/// The token the API should use: the one configured explicitly, else the one in the file.
+	/// </summary>
+	/// <param name="configured">The setting or environment value.</param>
 	/// <param name="path">The file to fall back to; the default location when omitted.</param>
-	public static string? Resolve(string? configured, string? path = null)
+	public static string? Resolve(string? configured, string? path)
 		=> string.IsNullOrWhiteSpace(configured) ? Read(path) : configured;
 }

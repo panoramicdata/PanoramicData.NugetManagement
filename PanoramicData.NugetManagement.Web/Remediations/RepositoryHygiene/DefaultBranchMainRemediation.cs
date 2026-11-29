@@ -47,7 +47,7 @@ public sealed partial class DefaultBranchMainRemediation : IRemediation
 		var repository = TryGetRepository(result);
 		if (repository is null)
 		{
-			onOutput?.Invoke("❌ [REPO-06] The advisory names no valid owner/name repository, so nothing was renamed.");
+			RemediationHelpers.Say(onOutput, "❌ [REPO-06] The advisory names no valid owner/name repository, so nothing was renamed.");
 			return;
 		}
 
@@ -55,10 +55,10 @@ public sealed partial class DefaultBranchMainRemediation : IRemediation
 		var currentBranch = branchOutput.Trim();
 		if (!string.Equals(currentBranch, "master", StringComparison.Ordinal))
 		{
-			onOutput?.Invoke($"❌ [REPO-06] Refusing auto-fix: current branch is '{currentBranch}', expected 'master'.");
+			RemediationHelpers.Say(onOutput, $"❌ [REPO-06] Refusing auto-fix: current branch is '{currentBranch}', expected 'master'.");
 			foreach (var line in BuildAiFallbackInstructions(repository, currentBranch))
 			{
-				onOutput?.Invoke(line);
+				RemediationHelpers.Say(onOutput, line);
 			}
 
 			return;
@@ -67,12 +67,12 @@ public sealed partial class DefaultBranchMainRemediation : IRemediation
 		var (exitCode, output) = _run(localPath, "gh", ["api", "-X", "POST", $"repos/{repository}/branches/master/rename", "-f", "new_name=main"]);
 		if (exitCode != 0)
 		{
-			onOutput?.Invoke($"❌ [REPO-06] GitHub refused to rename master to main for {repository} (admin rights are needed): {TrimOutput(output)}");
+			RemediationHelpers.Say(onOutput, $"❌ [REPO-06] GitHub refused to rename master to main for {repository} (admin rights are needed): {TrimOutput(output)}");
 			return;
 		}
 
 		applied.Add($"(branch-default-main-remediation:{repository})");
-		onOutput?.Invoke($"✅ [REPO-06] Renamed master to main on GitHub for {repository}.");
+		RemediationHelpers.Say(onOutput, $"✅ [REPO-06] Renamed master to main on GitHub for {repository}.");
 		AlignClone(localPath, onOutput);
 	}
 
@@ -91,12 +91,12 @@ public sealed partial class DefaultBranchMainRemediation : IRemediation
 			var (exitCode, output) = _run(localPath, "git", step);
 			if (exitCode != 0)
 			{
-				onOutput?.Invoke($"⚠️ [REPO-06] GitHub is renamed, but 'git {string.Join(' ', step)}' failed in the clone: {TrimOutput(output)}");
+				RemediationHelpers.Say(onOutput, $"⚠️ [REPO-06] GitHub is renamed, but 'git {string.Join(' ', step)}' failed in the clone: {TrimOutput(output)}");
 				return;
 			}
 		}
 
-		onOutput?.Invoke("✅ [REPO-06] The clone now tracks origin/main.");
+		RemediationHelpers.Say(onOutput, "✅ [REPO-06] The clone now tracks origin/main.");
 	}
 
 	/// <summary>

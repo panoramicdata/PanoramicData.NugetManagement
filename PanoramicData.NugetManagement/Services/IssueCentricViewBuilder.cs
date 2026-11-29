@@ -12,6 +12,14 @@ public static class IssueCentricViewBuilder
 	/// Builds the issue-centric view.
 	/// </summary>
 	/// <param name="assessments">Per-repository assessments (repository full name + result).</param>
+	public static IssueCentricView Build(
+		IEnumerable<(string RepositoryFullName, RepoAssessment Assessment)> assessments)
+		=> Build(assessments, null);
+
+	/// <summary>
+	/// Builds the issue-centric view.
+	/// </summary>
+	/// <param name="assessments">Per-repository assessments (repository full name + result).</param>
 	/// <param name="canRemediate">
 	/// Optional predicate indicating whether a given rule result can be auto-remediated. When null,
 	/// every occurrence is treated as non-remediable (manual/AI only). The Web layer supplies the
@@ -19,10 +27,19 @@ public static class IssueCentricViewBuilder
 	/// </param>
 	public static IssueCentricView Build(
 		IEnumerable<(string RepositoryFullName, RepoAssessment Assessment)> assessments,
-		Func<RuleResult, bool>? canRemediate = null)
+		Func<RuleResult, bool>? canRemediate)
 		=> Build(
 			assessments.Select(a => new AssessedPackage(a.RepositoryFullName, a.Assessment)),
 			canRemediate);
+
+	/// <summary>
+	/// Builds the issue-centric view from assessments that also identify the package each one is for,
+	/// so a repository hosting several packages can be told apart where it appears more than once
+	/// under the same rule.
+	/// </summary>
+	/// <param name="assessments">Per-package assessments.</param>
+	public static IssueCentricView Build(IEnumerable<AssessedPackage> assessments)
+		=> Build(assessments, null);
 
 	/// <summary>
 	/// Builds the issue-centric view from assessments that also identify the package each one is for,
@@ -37,7 +54,7 @@ public static class IssueCentricViewBuilder
 	/// </param>
 	public static IssueCentricView Build(
 		IEnumerable<AssessedPackage> assessments,
-		Func<RuleResult, bool>? canRemediate = null)
+		Func<RuleResult, bool>? canRemediate)
 	{
 		var failures = assessments
 			.SelectMany(a => a.Assessment.RuleResults

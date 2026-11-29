@@ -55,47 +55,7 @@ public class NuspecRepositoryResolver(
 		// client, and taking ownership of something we did not create buys nothing either way.
 		var client = httpClientFactory.CreateClient(HttpClientName);
 
-		string? nuspec = null;
-		string? lastError = null;
-
-		for (var attempt = 1; attempt <= MaxAttempts; attempt++)
-		{
-			try
-			{
-				using var response = await client.GetAsync(url, cancellationToken).ConfigureAwait(false);
-
-				// A 404 is the source saying there is nothing there. Asking twice more cannot change it,
-				// and treating it as flaky would spend three requests on every unlisted package.
-				if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-				{
-					nuspec = null;
-					lastError = null;
-					break;
-				}
-
-				response.EnsureSuccessStatusCode();
-				nuspec = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-				lastError = null;
-				break;
-			}
-			catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
-				&& !cancellationToken.IsCancellationRequested)
-			{
-				lastError = ex.Message;
-				logger.LogDebug(
-					ex,
-					"Attempt {Attempt} of {MaxAttempts} to read the nuspec for {PackageId} {Version} failed",
-					attempt,
-					MaxAttempts,
-					packageId,
-					version);
-
-				if (attempt < MaxAttempts && RetryDelay > TimeSpan.Zero)
-				{
-					await Task.Delay(RetryDelay * attempt, cancellationToken).ConfigureAwait(false);
-				}
-			}
-		}
+		var (nuspec, lastError) = await FetchNuspecAsync(client, url, packageId, version, cancellationToken).ConfigureAwait(false);
 
 		if (lastError is not null)
 		{
@@ -109,6 +69,67 @@ public class NuspecRepositoryResolver(
 			: GitHubRepositoryUrl.Normalize(projectUrl) is { } fromProject
 				? RepositoryResolution.Resolved(fromProject)
 				: RepositoryResolution.NotDeclared();
+	}
+
+	/// <summary>
+	/// Reads the nuspec, trying again when the source is flaky. The nuspec is null when there is none,
+	/// and the error is set only when every attempt failed.
+	/// </summary>
+	private async Task<(string? Nuspec, string? Error)> FetchNuspecAsync(
+		HttpClient client,
+		string url,
+		string packageId,
+		string version,
+		CancellationToken cancellationToken)
+	{
+		string? lastError = null;
+
+		for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+		{
+			try
+			{
+				return (await ReadNuspecAsync(client, url, cancellationToken).ConfigureAwait(false), null);
+			}
+			catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
+				&& !cancellationToken.IsCancellationRequested)
+			{
+				lastError = ex.Message;
+				logger.LogDebug(
+					ex,
+					"Attempt {Attempt} of {MaxAttempts} to read the nuspec for {PackageId} {Version} failed",
+					attempt,
+					MaxAttempts,
+					packageId,
+					version);
+
+				await PauseBeforeRetryAsync(attempt, cancellationToken).ConfigureAwait(false);
+			}
+		}
+
+		return (null, lastError);
+	}
+
+	private static async Task<string?> ReadNuspecAsync(HttpClient client, string url, CancellationToken cancellationToken)
+	{
+		using var response = await client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+
+		// A 404 is the source saying there is nothing there. Asking twice more cannot change it,
+		// and treating it as flaky would spend three requests on every unlisted package.
+		if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+		{
+			return null;
+		}
+
+		response.EnsureSuccessStatusCode();
+		return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task PauseBeforeRetryAsync(int attempt, CancellationToken cancellationToken)
+	{
+		if (attempt < MaxAttempts && RetryDelay > TimeSpan.Zero)
+		{
+			await Task.Delay(RetryDelay * attempt, cancellationToken).ConfigureAwait(false);
+		}
 	}
 
 	private string? ReadRepositoryUrl(string nuspec, string packageId, string version)

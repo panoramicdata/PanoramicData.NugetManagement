@@ -216,9 +216,9 @@ public class NavViewCoverageTests(ITestOutputHelper output) : TestWithOutput(out
 		throw new FileNotFoundException("Could not find Home.razor by walking up from the test assembly.");
 	}
 
-	private List<NavItem> BuildTree()
+	private static List<RepositoryDashboardRow> SampleRows()
 	{
-		var rows = new List<RepositoryDashboardRow>
+		return new List<RepositoryDashboardRow>
 		{
 			new()
 			{
@@ -257,6 +257,11 @@ public class NavViewCoverageTests(ITestOutputHelper output) : TestWithOutput(out
 				}
 			}
 		};
+	}
+
+	private List<NavItem> BuildTree()
+	{
+		var rows = SampleRows();
 
 		Directory.CreateDirectory(_temporaryDirectory);
 		var cache = new DashboardCacheService(

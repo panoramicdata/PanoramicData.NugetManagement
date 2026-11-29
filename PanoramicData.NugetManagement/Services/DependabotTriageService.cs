@@ -193,31 +193,9 @@ public sealed class DependabotTriageService
 			.Where(bump => !IsSatisfied(bump, packages, actionUsages))
 			.ToList();
 
-		if (outstanding.Count == 0)
+		if (JudgeSettled(issue, proposal, outstanding, context) is { } settled)
 		{
-			return new DependabotTriage(
-				issue,
-				proposal,
-				DependabotVerdict.AlreadySatisfied,
-				$"{Describe(proposal.Bumps)} already declared at the proposed version or above, so "
-					+ "merging this would change nothing.",
-				null);
-		}
-
-		// Absent before covered: a dependency the repository no longer references cannot be moved by
-		// anything, is not waiting on a remediation, and is not somebody's missing rule — the pull
-		// request is simply about a repository that has moved on. Every outstanding bump has to be
-		// absent, for the same reason adoption is all-or-nothing: closing a group on the strength of
-		// its dropped half would silently discard the half still worth doing.
-		if (outstanding.TrueForAll(bump => !DependencyMentionScanner.Mentions(context, bump.Dependency)))
-		{
-			return new DependabotTriage(
-				issue,
-				proposal,
-				DependabotVerdict.Obsolete,
-				$"{Describe(outstanding)} no longer referenced anywhere this repository could be "
-					+ "declaring it, so there is nothing here for this pull request to move.",
-				null);
+			return settled;
 		}
 
 		// Before asking who covers this, let what it proposes raise the action floor. Dependabot is the
@@ -246,12 +224,68 @@ public sealed class DependabotTriageService
 				covering[0]);
 		}
 
+		return JudgeUncovered(issue, proposal, outstanding, covering, new RepositoryScan(context, packages, actionUsages, canRemediate));
+	}
+
+	/// <summary>
+	/// The verdict for a pull request with nothing left to do: every bump is already declared, or the
+	/// repository no longer references any of them. Null when there is still something to judge.
+	/// </summary>
+	private static DependabotTriage? JudgeSettled(
+		RepositoryIssue issue,
+		DependabotProposal proposal,
+		List<DependabotBump> outstanding,
+		RepositoryContext context)
+	{
+		if (outstanding.Count == 0)
+		{
+			return new DependabotTriage(
+				issue,
+				proposal,
+				DependabotVerdict.AlreadySatisfied,
+				$"{Describe(proposal.Bumps)} already declared at the proposed version or above, so "
+					+ "merging this would change nothing.",
+				null);
+		}
+
+		// Absent before covered: a dependency the repository no longer references cannot be moved by
+		// anything, is not waiting on a remediation, and is not somebody's missing rule — the pull
+		// request is simply about a repository that has moved on. Every outstanding bump has to be
+		// absent, for the same reason adoption is all-or-nothing: closing a group on the strength of
+		// its dropped half would silently discard the half still worth doing.
+		return outstanding.TrueForAll(bump => !DependencyMentionScanner.Mentions(context, bump.Dependency))
+			? new DependabotTriage(
+				issue,
+				proposal,
+				DependabotVerdict.Obsolete,
+				$"{Describe(outstanding)} no longer referenced anywhere this repository could be "
+					+ "declaring it, so there is nothing here for this pull request to move.",
+				null)
+			: null;
+	}
+
+	/// <summary>
+	/// What the repository declares, bundled for the judgements that look at it.
+	/// </summary>
+	private sealed record RepositoryScan(
+		RepositoryContext Context,
+		List<PackageVersionReference> Packages,
+		List<ActionUsage> ActionUsages,
+		Func<string, bool> CanRemediate);
+
+	private DependabotTriage JudgeUncovered(
+		RepositoryIssue issue,
+		DependabotProposal proposal,
+		List<DependabotBump> outstanding,
+		List<string?> covering,
+		RepositoryScan scan)
+	{
 		// Nothing failing will move all of it. Before calling that a gap or an idle rule, ask whether
 		// the pull request has simply been waiting too long: a grace period exists to avoid churning on
 		// a release published this morning, not to hold a pull request open for four months.
 		var age = _timeProvider.GetUtcNow() - issue.CreatedAtUtc;
 
-		if (age >= AdoptAfter && Plan(outstanding, packages, actionUsages) is { HasAnything: true } plan)
+		if (age >= AdoptAfter && Plan(outstanding, scan.Packages, scan.ActionUsages) is { HasAnything: true } plan)
 		{
 			return new DependabotTriage(
 				issue,
@@ -266,7 +300,7 @@ public sealed class DependabotTriageService
 		// Whether this is a gap in the rule set or a rule that has nothing to say today is a different
 		// question, and only the first is anybody's work.
 		var gaps = outstanding
-			.Where(bump => IsGap(bump, context, packages, actionUsages, canRemediate))
+			.Where(bump => IsGap(bump, scan.Context, scan.Packages, scan.ActionUsages, scan.CanRemediate))
 			.ToList();
 
 		if (gaps.Count > 0)

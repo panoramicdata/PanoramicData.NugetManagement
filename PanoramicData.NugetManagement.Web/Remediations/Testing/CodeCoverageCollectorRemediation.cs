@@ -25,43 +25,24 @@ public sealed class CodeCoverageCollectorRemediation : DataDrivenRemediation
 			return;
 		}
 
-		var usesCpm = data.TryGetValue("uses_cpm", out var usesCpmObj) && usesCpmObj is bool usesCpmValue && usesCpmValue;
-		var pinnedInProps = data.TryGetValue("pinned_in_props", out var pinnedObj) && pinnedObj is bool pinnedValue && pinnedValue;
-		var referencedInTestProject = data.TryGetValue("referenced_in_test_project", out var referencedObj) && referencedObj is bool referencedValue && referencedValue;
-		var targetProject = data.TryGetValue("target_project", out var projectObj) && projectObj is string project ? project : null;
-		var packageName = data.TryGetValue("package_name", out var packageObj) && packageObj is string package ? package : Standards.CodeCoveragePackage;
-		var packageVersion = data.TryGetValue("package_version", out var versionObj) && versionObj is string version ? version : Standards.CodeCoverageVersion;
-		var deadPackages = ReadStrings(data, "dead_packages");
-		var projects = ReadStrings(data, "projects");
+		var usesCpm = Flag(data, "uses_cpm");
+		var packageName = Text(data, "package_name", Standards.CodeCoveragePackage);
+		var packageVersion = Text(data, "package_version", Standards.CodeCoverageVersion);
 
-		if (usesCpm && !pinnedInProps)
+		if (usesCpm && !Flag(data, "pinned_in_props"))
 		{
 			RemediationHelpers.AddPackageVersion(localPath, packageName, packageVersion, result, applied, onOutput);
 		}
 
-		if (!referencedInTestProject)
+		if (!Flag(data, "referenced_in_test_project"))
 		{
-			if (string.IsNullOrWhiteSpace(targetProject))
-			{
-				onOutput?.Invoke($"⏭️ [{result.RuleId}] No test project was identified — cannot add {packageName} reference automatically.");
-			}
-			else
-			{
-				RemediationHelpers.EnsurePackageReference(
-					localPath,
-					targetProject,
-					packageName,
-					usesCpm ? null : packageVersion,
-					"all",
-					result,
-					applied,
-					onOutput);
-			}
+			AddReference(localPath, result, Text(data, "target_project", string.Empty), packageName, usesCpm ? null : packageVersion, applied, onOutput);
 		}
 
 		// The coverlet packages are inert under Microsoft.Testing.Platform, so leaving them behind
 		// leaves coverage configuration that looks alive and collects nothing.
-		foreach (var deadPackage in deadPackages)
+		var projects = ReadStrings(data, "projects");
+		foreach (var deadPackage in ReadStrings(data, "dead_packages"))
 		{
 			if (projects.Length > 0)
 			{
@@ -71,6 +52,30 @@ public sealed class CodeCoverageCollectorRemediation : DataDrivenRemediation
 			RemediationHelpers.RemovePackageVersion(localPath, deadPackage, result, applied, onOutput);
 		}
 	}
+
+	private static void AddReference(
+		string localPath,
+		RuleResult result,
+		string targetProject,
+		string packageName,
+		string? version,
+		List<string> applied,
+		Action<string>? onOutput)
+	{
+		if (string.IsNullOrWhiteSpace(targetProject))
+		{
+			RemediationHelpers.Say(onOutput, $"⏭️ [{result.RuleId}] No test project was identified — cannot add {packageName} reference automatically.");
+			return;
+		}
+
+		RemediationHelpers.EnsurePackageReference(localPath, targetProject, packageName, version, "all", result, applied, onOutput);
+	}
+
+	private static bool Flag(Dictionary<string, object> data, string key)
+		=> data.TryGetValue(key, out var value) && value is true;
+
+	private static string Text(Dictionary<string, object> data, string key, string fallback)
+		=> data.TryGetValue(key, out var value) && value is string text ? text : fallback;
 
 	private static string[] ReadStrings(Dictionary<string, object> data, string key)
 		=> data.TryGetValue(key, out var value)

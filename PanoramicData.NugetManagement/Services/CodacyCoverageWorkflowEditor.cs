@@ -114,51 +114,103 @@ public static partial class CodacyCoverageWorkflowEditor
 	/// </remarks>
 	public static string? AddCoverageJob(string workflow, CoverageRunner runner, string testProjectPath)
 	{
-		if (workflow.Contains(_uploadStepName, StringComparison.Ordinal)
-			|| string.IsNullOrWhiteSpace(testProjectPath)
-			|| testProjectPath.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '`' or ';' or '&' or '|'))
+		if (workflow.Contains(_uploadStepName, StringComparison.Ordinal) || !IsSafeProjectPath(testProjectPath))
 		{
 			return null;
 		}
 
-		var newline = workflow.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+		var newline = LineEndingOf(workflow);
 		var lines = workflow.Replace("\r\n", "\n").Split('\n').ToList();
 
-		var jobsIndex = lines.FindIndex(line => JobsKeyPattern().IsMatch(line));
-		if (jobsIndex < 0
-			|| lines.Skip(jobsIndex + 1).Any(line => line.Length > 0 && !char.IsWhiteSpace(line[0]) && line[0] != '#'))
+		if (FindJobIndent(lines) is not { } jobIndent || FindAnchors(lines) is not { } anchors)
 		{
 			return null;
 		}
 
-		var first = lines.Skip(jobsIndex + 1).FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#'));
+		var command = runner == CoverageRunner.MicrosoftTestingPlatform
+			? $"dotnet test --project {testProjectPath} {_mtpFlags}"
+			: $"dotnet test {testProjectPath} {_vsTestFlags}";
+
+		TrimTrailingBlankLines(lines);
+		lines.AddRange(BuildCoverageJob(jobIndent, command, anchors));
+		return string.Join(newline, lines) + newline;
+	}
+
+	private static string LineEndingOf(string text)
+		=> text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+
+	private static void TrimTrailingBlankLines(List<string> lines)
+	{
+		while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
+		{
+			lines.RemoveAt(lines.Count - 1);
+		}
+	}
+
+	/// <summary>
+	/// The checkout, setup-dotnet and dotnet-version lines the new job borrows, or null when the
+	/// workflow lacks any of them.
+	/// </summary>
+	private static (Match Checkout, Match Setup, Match Version)? FindAnchors(List<string> lines)
+	{
+		var checkout = lines.Select(line => CheckoutPattern().Match(line)).FirstOrDefault(m => m.Success);
+		var setup = lines.Select(line => SetupDotnetPattern().Match(line)).FirstOrDefault(m => m.Success);
+		var version = lines.Select(line => DotnetVersionPattern().Match(line)).FirstOrDefault(m => m.Success);
+
+		return checkout is null || setup is null || version is null
+			? null
+			: (checkout, setup, version);
+	}
+
+	/// <summary>
+	/// Whether a project path is safe to put into a shell command line.
+	/// </summary>
+	private static bool IsSafeProjectPath(string testProjectPath)
+		=> !string.IsNullOrWhiteSpace(testProjectPath)
+			&& !testProjectPath.Any(IsShellSpecial);
+
+	private static bool IsShellSpecial(char c)
+		=> char.IsWhiteSpace(c) || c is '"' or '\'' or '$' or '`' or ';' or '&' or '|';
+
+	/// <summary>
+	/// The indent of the jobs under <c>jobs:</c>, or null when a job cannot be appended safely: the key
+	/// is not the last top-level one, there is no job to take the indent from, or a coverage job exists.
+	/// </summary>
+	private static int? FindJobIndent(List<string> lines)
+	{
+		var jobsIndex = lines.FindIndex(line => JobsKeyPattern().IsMatch(line));
+		if (jobsIndex < 0 || HasTopLevelKeyAfter(lines, jobsIndex))
+		{
+			return null;
+		}
+
+		var first = lines.Skip(jobsIndex + 1).FirstOrDefault(IsContentLine);
 		if (first is null)
 		{
 			return null;
 		}
 
 		var jobIndent = IndentOf(first);
-		if (jobIndent == 0 || lines.Any(line => CoverageJobKeyPattern().IsMatch(line) && IndentOf(line) == jobIndent))
-		{
-			return null;
-		}
+		return jobIndent == 0 || HasCoverageJob(lines, jobIndent) ? null : jobIndent;
+	}
 
-		var checkout = lines.Select(line => CheckoutPattern().Match(line)).FirstOrDefault(m => m.Success);
-		var setup = lines.Select(line => SetupDotnetPattern().Match(line)).FirstOrDefault(m => m.Success);
-		var version = lines.Select(line => DotnetVersionPattern().Match(line)).FirstOrDefault(m => m.Success);
-		if (checkout is null || setup is null || version is null)
-		{
-			return null;
-		}
+	private static bool HasTopLevelKeyAfter(List<string> lines, int index)
+		=> lines.Skip(index + 1).Any(line => line.Length > 0 && !char.IsWhiteSpace(line[0]) && line[0] != '#');
 
+	private static bool IsContentLine(string line)
+		=> !string.IsNullOrWhiteSpace(line) && !line.TrimStart().StartsWith('#');
+
+	private static bool HasCoverageJob(List<string> lines, int jobIndent)
+		=> lines.Any(line => CoverageJobKeyPattern().IsMatch(line) && IndentOf(line) == jobIndent);
+
+	private static string[] BuildCoverageJob(int jobIndent, string command, (Match Checkout, Match Setup, Match Version) anchors)
+	{
+		var (checkout, setup, version) = anchors;
 		var job = new string(' ', jobIndent);
 		var key = new string(' ', jobIndent + 2);
 		var step = new string(' ', jobIndent + 4);
-		var command = runner == CoverageRunner.MicrosoftTestingPlatform
-			? $"dotnet test --project {testProjectPath} {_mtpFlags}"
-			: $"dotnet test {testProjectPath} {_vsTestFlags}";
 
-		string[] added =
+		return
 		[
 			string.Empty,
 			$"{job}coverage:",
@@ -185,14 +237,6 @@ public static partial class CodacyCoverageWorkflowEditor
 			$"{step}  project-token: ${{{{ secrets.CODACY_PROJECT_TOKEN }}}}",
 			$"{step}  coverage-reports: '**/coverage.cobertura.xml'"
 		];
-
-		while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
-		{
-			lines.RemoveAt(lines.Count - 1);
-		}
-
-		lines.AddRange(added);
-		return string.Join(newline, lines) + newline;
 	}
 
 	/// <summary>

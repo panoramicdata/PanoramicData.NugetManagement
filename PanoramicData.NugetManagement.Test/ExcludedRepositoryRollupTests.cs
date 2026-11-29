@@ -60,9 +60,9 @@ public class ExcludedRepositoryRollupTests(ITestOutputHelper output) : TestWithO
 	private static PackageHealthStatus? NodeStatus(List<NavItem> items, string key)
 		=> items.Single(item => item.Key == key).HealthStatus;
 
-	private List<NavItem> BuildTree(bool excludeTheUnassessedOne = true)
+	private List<RepositoryDashboardRow> SampleRows()
 	{
-		var rows = new List<RepositoryDashboardRow>
+		return new List<RepositoryDashboardRow>
 		{
 			// Assessed, and failing with an Error: this is the colour the branches should take.
 			new()
@@ -98,6 +98,11 @@ public class ExcludedRepositoryRollupTests(ITestOutputHelper output) : TestWithO
 				Packages = [new() { PackageId = "Excluded.Cli" }]
 			}
 		};
+	}
+
+	private List<NavItem> BuildTree(bool excludeTheUnassessedOne = true)
+	{
+		var rows = SampleRows();
 
 		Directory.CreateDirectory(_temporaryDirectory);
 		var cache = new DashboardCacheService(

@@ -186,17 +186,7 @@ public sealed class WorkRunnerService(
 			// fix must not be built on. CancellationToken.None: this cleanup must not itself be
 			// cancellable, since an item stopped after this point but before it starts would otherwise
 			// be resumed on a working tree left half-reverted.
-			if (item.WasInterrupted && item.RepositoryFullName is { Length: > 0 } repository)
-			{
-				var (success, discarded) = await localRepo.DiscardLocalChangesAsync(repository, CancellationToken.None).ConfigureAwait(false);
-				if (success && discarded.Count > 0)
-				{
-					logger.LogInformation(
-						"↩️ Reverted {Count} change(s) left by {Title} when the application last stopped.",
-						discarded.Count,
-						item.Title);
-				}
-			}
+			await RevertInterruptedChangesAsync(item, localRepo).ConfigureAwait(false);
 
 			var progress = new Progress<string>(line => lanes.ReportProgress(item, line));
 			await executors.ExecuteAsync(item, progress, lanes.Token(item.Id) ?? CancellationToken.None).ConfigureAwait(false);
@@ -218,16 +208,38 @@ public sealed class WorkRunnerService(
 			// lane without freeing it.
 			lanes.Complete(item, error);
 
-			try
-			{
-				ItemCompleted?.Invoke(item);
-			}
-			catch (Exception ex)
-			{
-				// A subscriber that throws must not take the runner down with it: the item is already
-				// complete and its lane already free, so there is nothing left to unwind.
-				logger.LogError(ex, "A completion subscriber threw for {Title}.", item.Title);
-			}
+			NotifyCompleted(item);
+		}
+	}
+
+	private async Task RevertInterruptedChangesAsync(WorkItem item, LocalRepoService localRepo)
+	{
+		if (!item.WasInterrupted || item.RepositoryFullName is not { Length: > 0 } repository)
+		{
+			return;
+		}
+
+		var (success, discarded) = await localRepo.DiscardLocalChangesAsync(repository, CancellationToken.None).ConfigureAwait(false);
+		if (success && discarded.Count > 0)
+		{
+			logger.LogInformation(
+				"↩️ Reverted {Count} change(s) left by {Title} when the application last stopped.",
+				discarded.Count,
+				item.Title);
+		}
+	}
+
+	private void NotifyCompleted(WorkItem item)
+	{
+		try
+		{
+			ItemCompleted?.Invoke(item);
+		}
+		catch (Exception ex)
+		{
+			// A subscriber that throws must not take the runner down with it: the item is already
+			// complete and its lane already free, so there is nothing left to unwind.
+			logger.LogError(ex, "A completion subscriber threw for {Title}.", item.Title);
 		}
 	}
 

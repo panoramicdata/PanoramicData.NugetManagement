@@ -51,7 +51,7 @@ public static class AiFixPrompt
 	/// Identifies this prompt and its task format in the session logs.
 	/// </summary>
 	/// <remarks>
-	/// Bumped whenever <see cref="SystemPrompt"/>, <see cref="BuildTask"/>, a playbook or the tool set
+	/// Bumped whenever <see cref="SystemPrompt"/>, <see cref="BuildTask(RuleResult, string, IRuleAiPlaybook?, string?)"/>, a playbook or the tool set
 	/// changes meaning, so a change in how sessions go can be traced to the change that caused it rather
 	/// than guessed at. A log that cannot say which prompt produced it cannot be compared with another.
 	/// </remarks>
@@ -63,16 +63,28 @@ public static class AiFixPrompt
 	/// <param name="result">The failing rule result.</param>
 	/// <param name="repositoryFullName">The repository, as "owner/name".</param>
 	/// <param name="playbook">Its playbook, or null to fall back to the advisory.</param>
+	public static string BuildTask(
+		RuleResult result,
+		string repositoryFullName,
+		IRuleAiPlaybook? playbook)
+		=> BuildTask(result, repositoryFullName, playbook, null);
+
+	/// <summary>
+	/// The task message for one rule in one repository.
+	/// </summary>
+	/// <param name="result">The failing rule result.</param>
+	/// <param name="repositoryFullName">The repository, as "owner/name".</param>
+	/// <param name="playbook">Its playbook, or null to fall back to the advisory.</param>
 	/// <param name="targetPath">
-	/// The one file this session is for, when the failure was split across several. Everything the
-	/// advisory says about the other files is dropped rather than merely de-emphasised: a small model
-	/// told about three files will try to fix three files.
+	/// The one file this session is for, when the failure was split across several; null when it is not
+	/// for one file. Everything the advisory says about the other files is dropped rather than merely
+	/// de-emphasised: a small model told about three files will try to fix three files.
 	/// </param>
 	public static string BuildTask(
 		RuleResult result,
 		string repositoryFullName,
 		IRuleAiPlaybook? playbook,
-		string? targetPath = null)
+		string? targetPath)
 	{
 		var builder = new StringBuilder();
 
@@ -99,27 +111,7 @@ public static class AiFixPrompt
 
 		if (target is not null)
 		{
-			builder.AppendLine("Goal:");
-			builder.AppendLine($"Change {target.Path} so the problems below no longer apply.");
-			builder.AppendLine();
-
-			builder.AppendLine("Guidance:");
-			builder.AppendLine(target.Detail);
-			builder.AppendLine();
-
-			// A playbook still has something to add to a one-file session: what finished looks like, and an
-			// example. Not its goal or file list, which describe the whole rule and would reintroduce the
-			// other files this branch exists to leave out.
-			if (playbook is not null)
-			{
-				builder.AppendLine("Done means:");
-				builder.AppendLine(playbook.ExpectedEndState);
-				builder.AppendLine();
-
-				builder.AppendLine("Example:");
-				builder.AppendLine(playbook.WorkedExample);
-				builder.AppendLine();
-			}
+			AppendTarget(builder, target, playbook);
 		}
 		else if (playbook is not null)
 		{
@@ -143,6 +135,33 @@ public static class AiFixPrompt
 		}
 
 		return builder.ToString();
+	}
+
+	private static void AppendTarget(StringBuilder builder, AdvisoryTarget target, IRuleAiPlaybook? playbook)
+	{
+		builder.AppendLine("Goal:");
+		builder.AppendLine($"Change {target.Path} so the problems below no longer apply.");
+		builder.AppendLine();
+
+		builder.AppendLine("Guidance:");
+		builder.AppendLine(target.Detail);
+		builder.AppendLine();
+
+		// A playbook still has something to add to a one-file session: what finished looks like, and an
+		// example. Not its goal or file list, which describe the whole rule and would reintroduce the
+		// other files this branch exists to leave out.
+		if (playbook is null)
+		{
+			return;
+		}
+
+		builder.AppendLine("Done means:");
+		builder.AppendLine(playbook.ExpectedEndState);
+		builder.AppendLine();
+
+		builder.AppendLine("Example:");
+		builder.AppendLine(playbook.WorkedExample);
+		builder.AppendLine();
 	}
 
 	/// <summary>
@@ -279,23 +298,11 @@ public static class AiFixPrompt
 		bool markdown = false)
 	{
 		var lead = markdown ? $"{indent}- `{key}`" : $"{indent}{key}";
-		var childIndent = indent + "  ";
 
 		switch (value)
 		{
 			case IDictionary dictionary:
-				builder.AppendLine($"{lead}:");
-
-				foreach (DictionaryEntry entry in dictionary)
-				{
-					AppendFact(
-						builder,
-						childIndent,
-						entry.Key?.ToString() ?? "(none)",
-						entry.Value,
-						markdown);
-				}
-
+				AppendDictionaryFact(builder, indent + "  ", lead, dictionary, markdown);
 				return;
 
 			case string or null:
@@ -303,43 +310,68 @@ public static class AiFixPrompt
 				return;
 
 			case IEnumerable items:
-			{
-				var list = items.Cast<object?>().ToList();
-
-				if (list.Count == 0)
-				{
-					builder.AppendLine($"{lead}: (none)");
-					return;
-				}
-
-				// A list of scalars reads better on one line than as a stack of numbered bullets, and
-				// most advisory data — missing files, package names — is exactly that.
-				if (list.All(item => item is null or string or ValueType))
-				{
-					builder.AppendLine($"{lead}: {string.Join(", ", list.Select(Render))}");
-					return;
-				}
-
-				builder.AppendLine($"{lead}:");
-
-				var index = 1;
-
-				foreach (var item in list)
-				{
-					AppendFact(
-						builder,
-						childIndent,
-						index++.ToString(CultureInfo.InvariantCulture),
-						item,
-						markdown);
-				}
-
+				AppendListFact(builder, indent + "  ", lead, items.Cast<object?>().ToList(), markdown);
 				return;
-			}
 
 			default:
 				builder.AppendLine($"{lead}: {Render(value)}");
 				return;
+		}
+	}
+
+	private static void AppendDictionaryFact(
+		StringBuilder builder,
+		string childIndent,
+		string lead,
+		IDictionary dictionary,
+		bool markdown)
+	{
+		builder.AppendLine($"{lead}:");
+
+		foreach (DictionaryEntry entry in dictionary)
+		{
+			AppendFact(
+				builder,
+				childIndent,
+				entry.Key?.ToString() ?? "(none)",
+				entry.Value,
+				markdown);
+		}
+	}
+
+	private static void AppendListFact(
+		StringBuilder builder,
+		string childIndent,
+		string lead,
+		List<object?> list,
+		bool markdown)
+	{
+		if (list.Count == 0)
+		{
+			builder.AppendLine($"{lead}: (none)");
+			return;
+		}
+
+		// A list of scalars reads better on one line than as a stack of numbered bullets, and
+		// most advisory data — missing files, package names — is exactly that.
+		if (list.All(item => item is null or string or ValueType))
+		{
+			builder.AppendLine($"{lead}: {string.Join(", ", list.Select(Render))}");
+			return;
+		}
+
+		builder.AppendLine($"{lead}:");
+
+		var index = 1;
+
+		foreach (var item in list)
+		{
+			AppendFact(
+				builder,
+				childIndent,
+				index++.ToString(CultureInfo.InvariantCulture),
+				item,
+				markdown);
 		}
 	}
 

@@ -346,7 +346,7 @@ public partial class DashboardService
 	/// <param name="results">The assessment those verdicts are judged against.</param>
 	/// <remarks>
 	/// A verdict used to exist only after Fix had run, because
-	/// <see cref="DependabotTriageRunner.RunAsync"/> was the one place that wrote it — and that method
+	/// <see cref="DependabotTriageRunner.RunAsync(IGitHubIssueApi, IGitHubWriteApi, string, IReadOnlyList{DependabotTriage}, Action{string}, CancellationToken, IBumpAdopter?)"/> was the one place that wrote it — and that method
 	/// comments on and closes pull requests as it goes. So the only way to find out whether a pull
 	/// request was already covered by a failing rule was to authorise the writes, and until then the
 	/// tree said "Not triaged" about everything. <see cref="DependabotTriageService"/> is pure, so

@@ -38,7 +38,10 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 
 		public Task<IReadOnlyList<GitHubIssueComment>> GetCommentsForItemAsync(
 			string owner, string name, int issueNumber, CancellationToken cancellationToken)
-			=> Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
+		{
+			FakeArguments.Accept(owner, name, issueNumber, cancellationToken);
+			return Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
+		}
 
 		public Task<GitHubIssueThread> GetThreadAsync(
 			string owner, string name, int issueNumber, CancellationToken cancellationToken)
@@ -126,6 +129,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 		public Task CloseIssueAsync(
 			string owner, string name, int number, CancellationToken cancellationToken)
 		{
+			FakeArguments.Accept(owner, name, cancellationToken);
 			ClosedIssues.Add(number);
 			return Task.CompletedTask;
 		}

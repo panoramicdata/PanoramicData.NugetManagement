@@ -178,7 +178,7 @@ internal static partial class RemediationHelpers
 	}
 
 	/// <summary>Passes a progress line to the callback, when there is one.</summary>
-	private static void Say(Action<string>? onOutput, string message) => onOutput?.Invoke(message);
+	internal static void Say(Action<string>? onOutput, string message) => onOutput?.Invoke(message);
 
 	/// <summary>
 	/// Resolves a relative path to a full path under the local repo root.

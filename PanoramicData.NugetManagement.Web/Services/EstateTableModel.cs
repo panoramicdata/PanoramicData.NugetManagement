@@ -168,6 +168,36 @@ public sealed class EstateTableModel
 	/// <param name="isExcluded">Whether a repository has been excluded from governance.</param>
 	/// <param name="filter">Text the name must contain, without regard to case; null or empty shows all.</param>
 	/// <param name="sort">The column to sort by.</param>
+	public static EstateTableModel Build(
+		IEnumerable<RepositoryDashboardRow> rows,
+		Func<string, bool> isExcluded,
+		string? filter,
+		EstateSortColumn sort)
+		=> Build(rows, isExcluded, filter, sort, false);
+
+	/// <summary>
+	/// Builds the table for a set of repositories.
+	/// </summary>
+	/// <param name="rows">Every repository in the organisation.</param>
+	/// <param name="isExcluded">Whether a repository has been excluded from governance.</param>
+	/// <param name="filter">Text the name must contain, without regard to case; null or empty shows all.</param>
+	/// <param name="sort">The column to sort by.</param>
+	/// <param name="descending">Whether to reverse the order.</param>
+	public static EstateTableModel Build(
+		IEnumerable<RepositoryDashboardRow> rows,
+		Func<string, bool> isExcluded,
+		string? filter,
+		EstateSortColumn sort,
+		bool descending)
+		=> Build(rows, isExcluded, filter, sort, descending, null);
+
+	/// <summary>
+	/// Builds the table for a set of repositories.
+	/// </summary>
+	/// <param name="rows">Every repository in the organisation.</param>
+	/// <param name="isExcluded">Whether a repository has been excluded from governance.</param>
+	/// <param name="filter">Text the name must contain, without regard to case; null or empty shows all.</param>
+	/// <param name="sort">The column to sort by.</param>
 	/// <param name="descending">Whether to reverse the order.</param>
 	/// <param name="sortCategory">The category to sort by when <paramref name="sort"/> is <see cref="EstateSortColumn.Category"/>.</param>
 	public static EstateTableModel Build(
@@ -175,8 +205,8 @@ public sealed class EstateTableModel
 		Func<string, bool> isExcluded,
 		string? filter,
 		EstateSortColumn sort,
-		bool descending = false,
-		AssessmentCategory? sortCategory = null)
+		bool descending,
+		AssessmentCategory? sortCategory)
 	{
 		var all = rows.ToList();
 

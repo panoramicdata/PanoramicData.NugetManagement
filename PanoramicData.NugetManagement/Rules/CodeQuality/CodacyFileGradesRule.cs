@@ -94,25 +94,10 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 			return Pass($"Repository full name '{context.FullName}' is not in 'organization/repository' form; skipping Codacy file grade lookup.");
 		}
 
-		CodacyFileGradeReport report;
-		try
+		var (report, early) = await FetchReportAsync(codacy, parts, context.DefaultBranch, cancellationToken).ConfigureAwait(false);
+		if (report is null)
 		{
-			report = await _fileGradeService
-				.GetGradesAsync(codacy.ApiToken!, parts[0], parts[1], context.DefaultBranch, cancellationToken)
-				.ConfigureAwait(false);
-		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
-		{
-			// A broken integration is CQ-03's finding. Repeating it here would put the same problem in
-			// front of the reader twice, which is the habit this rule exists to break.
-			return Pass($"Codacy file grades could not be retrieved ({ex.Message}).");
-		}
-
-		// Whether the repository is in Codacy at all, and whether anything has been analysed, are both
-		// CQ-03's question and are answered there.
-		if (!report.IsTracked)
-		{
-			return Pass("Repository is not tracked by Codacy yet (no file grades to report).");
+			return early!;
 		}
 
 		var graded = report.GradedFiles.ToList();
@@ -121,14 +106,7 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 			return Pass($"Codacy has graded no files on {context.DefaultBranch} — see CQ-03.");
 		}
 
-		var minimumRank = GetLevelRank(codacy.MinimumLevel);
-		var belowMinimum = graded
-			.Select(file => (File: file, Level: ParseLevel(file.GradeLetter)))
-			.Where(entry => GetLevelRank(entry.Level) < minimumRank)
-			.OrderBy(entry => GetLevelRank(entry.Level))
-			.ThenBy(entry => entry.File.Path, StringComparer.OrdinalIgnoreCase)
-			.ToList();
-
+		var belowMinimum = FindBelowMinimum(graded, codacy.MinimumLevel);
 		if (belowMinimum.Count == 0)
 		{
 			return Pass($"All {graded.Count} graded file(s) meet the minimum grade of {codacy.MinimumLevel}.");
@@ -143,6 +121,62 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 			context.DefaultBranch,
 			cancellationToken).ConfigureAwait(false);
 
+		return BuildFailure(context, codacy, report, graded.Count, belowMinimum, issuesByFile);
+	}
+
+	/// <summary>
+	/// Fetches the grades. Null in the first element means there is nothing to judge, and the second is
+	/// then the result to return.
+	/// </summary>
+	private async Task<(CodacyFileGradeReport? Report, RuleResult? Early)> FetchReportAsync(
+		CodacyOptions codacy,
+		string[] parts,
+		string defaultBranch,
+		CancellationToken cancellationToken)
+	{
+		CodacyFileGradeReport report;
+		try
+		{
+			report = await _fileGradeService
+				.GetGradesAsync(codacy.ApiToken!, parts[0], parts[1], defaultBranch, cancellationToken)
+				.ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			// A broken integration is CQ-03's finding. Repeating it here would put the same problem in
+			// front of the reader twice, which is the habit this rule exists to break.
+			return (null, Pass($"Codacy file grades could not be retrieved ({ex.Message})."));
+		}
+
+		// Whether the repository is in Codacy at all, and whether anything has been analysed, are both
+		// CQ-03's question and are answered there.
+		return report.IsTracked
+			? (report, null)
+			: (null, Pass("Repository is not tracked by Codacy yet (no file grades to report)."));
+	}
+
+	private static List<(CodacyFileGrade File, CodacyLevel Level)> FindBelowMinimum(
+		List<CodacyFileGrade> graded,
+		CodacyLevel minimumLevel)
+	{
+		var minimumRank = GetLevelRank(minimumLevel);
+
+		return graded
+			.Select(file => (File: file, Level: ParseLevel(file.GradeLetter)))
+			.Where(entry => GetLevelRank(entry.Level) < minimumRank)
+			.OrderBy(entry => GetLevelRank(entry.Level))
+			.ThenBy(entry => entry.File.Path, StringComparer.OrdinalIgnoreCase)
+			.ToList();
+	}
+
+	private RuleResult BuildFailure(
+		RepositoryContext context,
+		CodacyOptions codacy,
+		CodacyFileGradeReport report,
+		int gradedCount,
+		List<(CodacyFileGrade File, CodacyLevel Level)> belowMinimum,
+		Dictionary<string, List<CodacyIssue>> issuesByFile)
+	{
 		var named = string.Join(", ", belowMinimum
 			.Take(_messageFileLimit)
 			.Select(entry => $"{entry.File.Path} ({Describe(entry.File, entry.Level)})"));
@@ -162,7 +196,7 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 		var data = new Dictionary<string, object>
 		{
 			["files_below_minimum"] = belowMinimum.Count,
-			["graded_files"] = graded.Count,
+			["graded_files"] = gradedCount,
 			["required_min_grade"] = codacy.MinimumLevel.ToString(),
 			["worst_grade"] = belowMinimum[0].Level.ToString(),
 			["files"] = belowMinimum
@@ -361,43 +395,14 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 
 		detail.AppendLine($"Codacy grades these files in `{context.FullName}` below `{minimumLevel}` on `{context.DefaultBranch}`:");
 		detail.AppendLine();
-		detail.AppendLine("| File | Grade | Score | Issues | Duplication | Clones | Complexity | Lines |");
-		detail.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
-
-		foreach (var (file, level) in belowMinimum)
-		{
-			detail.AppendLine(
-				$"| `{file.Path}` | {level} | {file.Grade}/100 | {file.TotalIssues} | "
-				+ $"{(file.Duplication is null ? "—" : $"{file.Duplication}%")} | "
-				+ $"{file.NumberOfClones?.ToString() ?? "—"} | "
-				+ $"{file.Complexity?.ToString() ?? "—"} | {file.LinesOfCode?.ToString() ?? "—"} |");
-		}
-
+		AppendGradeTable(detail, belowMinimum);
 		detail.AppendLine();
 
 		// The issues themselves, per file. A grade says a file is poor; this says what Codacy objected
 		// to and where, which is the difference between a fix and a guess.
 		foreach (var (file, _) in belowMinimum)
 		{
-			var issues = IssuesFor(issuesByFile, file.Path);
-
-			if (issues.Count == 0)
-			{
-				continue;
-			}
-
-			detail.AppendLine($"### `{file.Path}` — {issues.Count} open issue(s)");
-			detail.AppendLine();
-
-			foreach (var issue in issues)
-			{
-				var location = issue.Line > 0 ? $"line {issue.Line}" : "file";
-				var pattern = string.IsNullOrWhiteSpace(issue.PatternId) ? "(unknown pattern)" : issue.PatternId;
-
-				detail.AppendLine($"- {location} — `{pattern}` — {issue.Message}");
-			}
-
-			detail.AppendLine();
+			AppendFileIssues(detail, file.Path, IssuesFor(issuesByFile, file.Path));
 		}
 
 		if (belowMinimum.Count > _targetLimit)
@@ -417,6 +422,42 @@ public sealed class CodacyFileGradesRule : RuleBase, IRemotelyGraded
 		detail.AppendLine("This is reported for information and does not affect compliance.");
 
 		return detail.ToString();
+	}
+
+	private static void AppendGradeTable(StringBuilder detail, List<(CodacyFileGrade File, CodacyLevel Level)> belowMinimum)
+	{
+		detail.AppendLine("| File | Grade | Score | Issues | Duplication | Clones | Complexity | Lines |");
+		detail.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
+
+		foreach (var (file, level) in belowMinimum)
+		{
+			detail.AppendLine(
+				$"| `{file.Path}` | {level} | {file.Grade}/100 | {file.TotalIssues} | "
+				+ $"{(file.Duplication is null ? "—" : $"{file.Duplication}%")} | "
+				+ $"{file.NumberOfClones?.ToString() ?? "—"} | "
+				+ $"{file.Complexity?.ToString() ?? "—"} | {file.LinesOfCode?.ToString() ?? "—"} |");
+		}
+	}
+
+	private static void AppendFileIssues(StringBuilder detail, string path, IReadOnlyList<CodacyIssue> issues)
+	{
+		if (issues.Count == 0)
+		{
+			return;
+		}
+
+		detail.AppendLine($"### `{path}` — {issues.Count} open issue(s)");
+		detail.AppendLine();
+
+		foreach (var issue in issues)
+		{
+			var location = issue.Line > 0 ? $"line {issue.Line}" : "file";
+			var pattern = string.IsNullOrWhiteSpace(issue.PatternId) ? "(unknown pattern)" : issue.PatternId;
+
+			detail.AppendLine($"- {location} — `{pattern}` — {issue.Message}");
+		}
+
+		detail.AppendLine();
 	}
 
 	/// <summary>

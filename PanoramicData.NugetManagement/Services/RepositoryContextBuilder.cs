@@ -22,6 +22,11 @@ public class RepositoryContextBuilder : IDisposable
 	/// Files that are always fetched because rules need their content.
 	/// Paths are relative to the repo root.
 	/// </summary>
+	private static readonly string[] _declarationSiteSuffixes =
+	[
+		".csproj", ".fsproj", ".vbproj", ".props", ".targets", "packages.config", "dotnet-tools.json"
+	];
+
 	private static readonly string[] _alwaysFetchFiles =
 	[
 		NugetManagementRepositoryConfig.FileName,
@@ -393,53 +398,38 @@ public class RepositoryContextBuilder : IDisposable
 			}
 		}
 
-		// Fetch every project file, and every other file a dependency can be declared in. A declaration
-		// site left unread reads as a dependency the repository does not have, which
-		// DependencyMentionScanner has to guard against by assuming the worst — so the cheapest fix is
-		// to leave as few of them unread as possible. These are raw CDN reads and cost no API calls.
-		foreach (var path in filePaths.Where(p =>
-			p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith("packages.config", StringComparison.OrdinalIgnoreCase)
-			|| p.EndsWith("dotnet-tools.json", StringComparison.OrdinalIgnoreCase)))
-		{
-			toFetch.Add(path);
-		}
-
-		// Fetch all workflow files, and the composite actions they call — both carry `uses:` lines, so
-		// both are places a GitHub Action is declared.
-		foreach (var path in filePaths.Where(p =>
-			(p.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase)
-				|| p.EndsWith("/action.yml", StringComparison.OrdinalIgnoreCase)
-				|| p.EndsWith("/action.yaml", StringComparison.OrdinalIgnoreCase)) &&
-			(p.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))))
-		{
-			toFetch.Add(path);
-		}
-
-		// Fetch all .slnx solution files
-		foreach (var path in filePaths.Where(p => p.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)))
-		{
-			toFetch.Add(path);
-		}
-
-		// Fetch all xunit.runner.json files (needed by the failSkips rule, which reads their content)
-		foreach (var path in filePaths.Where(p => p.EndsWith("xunit.runner.json", StringComparison.OrdinalIgnoreCase)))
-		{
-			toFetch.Add(path);
-		}
-
-		// The one C# file the rules read: the client options, for HTTP-02.
-		foreach (var path in filePaths.Where(p => p.EndsWith(ClientOptionsIsReadOnlyRule.OptionsFileSuffix, StringComparison.OrdinalIgnoreCase)))
-		{
-			toFetch.Add(path);
-		}
+		toFetch.UnionWith(filePaths.Where(path => IsDeclarationSite(path) || IsWorkflowFile(path) || IsOtherFileRulesRead(path)));
 
 		return [.. toFetch];
 	}
+
+	/// <summary>
+	/// Every project file, and every other file a dependency can be declared in. A declaration site
+	/// left unread reads as a dependency the repository does not have, which DependencyMentionScanner
+	/// has to guard against by assuming the worst — so the cheapest fix is to leave as few of them
+	/// unread as possible. These are raw CDN reads and cost no API calls.
+	/// </summary>
+	private static bool IsDeclarationSite(string path)
+		=> _declarationSiteSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+
+	/// <summary>
+	/// Every workflow file, and the composite actions they call — both carry <c>uses:</c> lines, so
+	/// both are places a GitHub Action is declared.
+	/// </summary>
+	private static bool IsWorkflowFile(string path)
+		=> (path.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith("/action.yml", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith("/action.yaml", StringComparison.OrdinalIgnoreCase))
+			&& (path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase));
+
+	/// <summary>
+	/// The .slnx solution files, the xunit.runner.json files (needed by the failSkips rule, which reads
+	/// their content), and the one C# file the rules read: the client options, for HTTP-02.
+	/// </summary>
+	private static bool IsOtherFileRulesRead(string path)
+		=> path.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith("xunit.runner.json", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith(ClientOptionsIsReadOnlyRule.OptionsFileSuffix, StringComparison.OrdinalIgnoreCase);
 
 	private async Task<Dictionary<string, string>> FetchFileContentsAsync(
 		string owner,

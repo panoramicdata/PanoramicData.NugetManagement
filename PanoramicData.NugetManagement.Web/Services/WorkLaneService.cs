@@ -117,6 +117,40 @@ public sealed class WorkLaneService(ILogger<WorkLaneService>? logger = null)
 	/// <param name="dedupKey">Identifies work that would repeat what is already pending in this lane.</param>
 	/// <param name="step">The workflow step this work performs, or null when it is not one.</param>
 	/// <param name="consoleNodeKey">The console its output belongs to.</param>
+	public WorkItem? Enqueue(
+		string title,
+		WorkDescriptor descriptor,
+		string dedupKey,
+		WorkflowStep? step,
+		string? consoleNodeKey)
+		=> Enqueue(title, descriptor, dedupKey, step, consoleNodeKey, false);
+
+	/// <summary>
+	/// Queues work, folding it into a matching pending item where there is one.
+	/// </summary>
+	/// <param name="title">What the work is called.</param>
+	/// <param name="descriptor">What kind of work it is, and which lane it runs in.</param>
+	/// <param name="dedupKey">The key identifying a repeat of this request.</param>
+	/// <param name="step">The workflow step this work performs, or null when it is not one.</param>
+	/// <param name="consoleNodeKey">The console its output belongs to.</param>
+	/// <param name="wasInterrupted">Whether this item is being restored after the process stopped mid-run.</param>
+	public WorkItem? Enqueue(
+		string title,
+		WorkDescriptor descriptor,
+		string dedupKey,
+		WorkflowStep? step,
+		string? consoleNodeKey,
+		bool wasInterrupted)
+		=> Enqueue(title, descriptor, dedupKey, step, consoleNodeKey, wasInterrupted, true);
+
+	/// <summary>
+	/// Queues work, folding it into a matching pending item where there is one.
+	/// </summary>
+	/// <param name="title">What the work is called.</param>
+	/// <param name="descriptor">What kind of work it is, and which lane it runs in.</param>
+	/// <param name="dedupKey">The key identifying a repeat of this request.</param>
+	/// <param name="step">The workflow step this work performs, or null when it is not one.</param>
+	/// <param name="consoleNodeKey">The console its output belongs to.</param>
 	/// <param name="wasInterrupted">Whether this item is being restored after the process stopped mid-run.</param>
 	/// <param name="foldDuplicates">
 	/// Whether a matching pending item should swallow this request. False when restoring a saved
@@ -129,8 +163,8 @@ public sealed class WorkLaneService(ILogger<WorkLaneService>? logger = null)
 		string dedupKey,
 		WorkflowStep? step,
 		string? consoleNodeKey,
-		bool wasInterrupted = false,
-		bool foldDuplicates = true)
+		bool wasInterrupted,
+		bool foldDuplicates)
 	{
 		WorkItem item;
 

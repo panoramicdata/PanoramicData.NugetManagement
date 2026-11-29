@@ -55,6 +55,7 @@ public class DependabotTriageRunnerTests(ITestOutputHelper output) : TestWithOut
 		public Task ClosePullRequestAsync(
 			string owner, string name, int number, CancellationToken cancellationToken)
 		{
+			FakeArguments.Accept(owner, name, cancellationToken);
 			Calls.Add($"close:{number}");
 			Closed.Add(number);
 			return Task.CompletedTask;

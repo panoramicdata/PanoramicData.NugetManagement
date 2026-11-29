@@ -31,12 +31,7 @@ public class PackageDashboardDataProvider : DataProviderBase<RepositoryDashboard
 		// Apply PDTable search text (free-text filter across the repository and any package it publishes)
 		if (!string.IsNullOrWhiteSpace(request.SearchText))
 		{
-			var search = request.SearchText.Trim();
-			query = query.Where(r =>
-				r.RepositoryFullName.Contains(search, StringComparison.OrdinalIgnoreCase)
-				|| r.Packages.Any(p =>
-					p.PackageId.Contains(search, StringComparison.OrdinalIgnoreCase)
-					|| (p.LatestVersion != null && p.LatestVersion.Contains(search, StringComparison.OrdinalIgnoreCase))));
+			query = Search(query, request.SearchText.Trim());
 		}
 
 		var totalCount = query.Count();
@@ -49,18 +44,24 @@ public class PackageDashboardDataProvider : DataProviderBase<RepositoryDashboard
 				: query.OrderBy(request.SortFieldExpression);
 		}
 
-		// Apply paging
-		if (request.Skip.HasValue)
-		{
-			query = query.Skip(request.Skip.Value);
-		}
-
-		if (request.Take.HasValue)
-		{
-			query = query.Take(request.Take.Value);
-		}
-
-		var items = query.ToList();
+		var items = Page(query, request.Skip, request.Take).ToList();
 		return Task.FromResult(new DataResponse<RepositoryDashboardRow>(items, totalCount));
+	}
+
+	private static IQueryable<RepositoryDashboardRow> Search(IQueryable<RepositoryDashboardRow> query, string text)
+		=> query.Where(r =>
+			r.RepositoryFullName.Contains(text, StringComparison.OrdinalIgnoreCase)
+			|| r.Packages.Any(p =>
+				p.PackageId.Contains(text, StringComparison.OrdinalIgnoreCase)
+				|| (p.LatestVersion != null && p.LatestVersion.Contains(text, StringComparison.OrdinalIgnoreCase))));
+
+	private static IQueryable<RepositoryDashboardRow> Page(IQueryable<RepositoryDashboardRow> query, int? skip, int? take)
+	{
+		if (skip.HasValue)
+		{
+			query = query.Skip(skip.Value);
+		}
+
+		return take.HasValue ? query.Take(take.Value) : query;
 	}
 }
