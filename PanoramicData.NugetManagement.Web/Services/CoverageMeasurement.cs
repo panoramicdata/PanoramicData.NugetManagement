@@ -286,8 +286,11 @@ public static partial class CoverageMeasurement
 
 			foreach (var project in projects)
 			{
-				var run = new ProjectRun(cloneRoot, project, packagesText, results, testFolders, onOutput);
-				await MeasureProjectAsync(run, measurement, cancellationToken).ConfigureAwait(false);
+				var output = Path.Combine(results, Path.GetFileNameWithoutExtension(project));
+				Directory.CreateDirectory(output);
+
+				var run = new ProjectRun(cloneRoot, project, packagesText, testFolders, onOutput);
+				await MeasureProjectAsync(run, output, measurement, cancellationToken).ConfigureAwait(false);
 			}
 		}
 		finally
@@ -310,12 +313,9 @@ public static partial class CoverageMeasurement
 		}
 	}
 
-	private static async Task MeasureProjectAsync(ProjectRun run, Measurement measurement, CancellationToken cancellationToken)
+	private static async Task MeasureProjectAsync(ProjectRun run, string output, Measurement measurement, CancellationToken cancellationToken)
 	{
 		var projectText = await File.ReadAllTextAsync(Path.Combine(run.CloneRoot, run.Project), cancellationToken).ConfigureAwait(false); // nosemgrep
-		var output = Path.Combine(run.Results, Path.GetFileNameWithoutExtension(run.Project));
-		Directory.CreateDirectory(output);
-
 		if (!await BuildProjectAsync(run, measurement, cancellationToken).ConfigureAwait(false))
 		{
 			return;
@@ -425,7 +425,6 @@ public static partial class CoverageMeasurement
 		string CloneRoot,
 		string Project,
 		string PackagesText,
-		string Results,
 		IReadOnlyList<string> TestFolders,
 		Action<string>? OnOutput);
 
