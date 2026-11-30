@@ -1,5 +1,3 @@
-using System.Xml;
-using System.Xml.Linq;
 using NuGet.Versioning;
 using PanoramicData.NugetManagement.Models;
 
@@ -269,25 +267,6 @@ public abstract class RuleBase : IRule
 		=> MsBuildProperties.TryGetValues(xml, propertyName);
 
 	/// <summary>
-	/// The MSBuild elements that declare a NuGet package dependency.
-	/// </summary>
-	private static readonly string[] _packageElementNames =
-		["PackageReference", "PackageVersion", "GlobalPackageReference"];
-
-	/// <summary>
-	/// The MSBuild elements that declare a project's own choice to use a package. Excludes
-	/// PackageVersion, which only pins a version and may exist purely to control a transitive
-	/// dependency the repository never asked for.
-	/// </summary>
-	private static readonly string[] _directReferenceElementNames =
-		["PackageReference", "GlobalPackageReference"];
-
-	/// <summary>
-	/// The MSBuild element that centrally pins a package version.
-	/// </summary>
-	private static readonly string[] _versionPinElementNames = ["PackageVersion"];
-
-	/// <summary>
 	/// Checks whether a project or props file actually declares a reference to the given package.
 	/// Unlike a raw substring search this ignores XML comments (including commented-out references)
 	/// and text that merely mentions the package name, matching only the package identifier of a
@@ -301,7 +280,7 @@ public abstract class RuleBase : IRule
 	/// </param>
 	/// <returns>True if the package is referenced.</returns>
 	protected static bool ReferencesPackage(string? xml, string packageId, bool includeVariants)
-		=> ReferencesPackageCore(xml, packageId, includeVariants, _packageElementNames);
+		=> PackageReferenceXml.Declares(xml, packageId, includeVariants, PackageReferenceXml.AnyDeclaration);
 
 	/// <summary>
 	/// Checks whether a project declares its own reference to the given package. Unlike
@@ -314,7 +293,7 @@ public abstract class RuleBase : IRule
 	/// <param name="includeVariants">Whether to also match sub-packages of the same family.</param>
 	/// <returns>True if the package is referenced directly.</returns>
 	protected static bool ReferencesPackageDirectly(string? xml, string packageId, bool includeVariants)
-		=> ReferencesPackageCore(xml, packageId, includeVariants, _directReferenceElementNames);
+		=> PackageReferenceXml.Declares(xml, packageId, includeVariants, PackageReferenceXml.DirectReference);
 
 	/// <summary>
 	/// Checks whether the given XML centrally pins a version for the package, i.e. declares a
@@ -325,46 +304,5 @@ public abstract class RuleBase : IRule
 	/// <param name="includeVariants">Whether to also match sub-packages of the same family.</param>
 	/// <returns>True if a version is pinned for the package.</returns>
 	protected static bool PinsPackageVersion(string? xml, string packageId, bool includeVariants)
-		=> ReferencesPackageCore(xml, packageId, includeVariants, _versionPinElementNames);
-
-	private static bool ReferencesPackageCore(string? xml, string packageId, bool includeVariants, string[] elementNames)
-	{
-		if (string.IsNullOrWhiteSpace(xml) || string.IsNullOrWhiteSpace(packageId))
-		{
-			return false;
-		}
-
-		var referencedIds = TryGetReferencedPackageIds(xml, elementNames);
-		if (referencedIds is null)
-		{
-			// Not parseable as XML — fall back to a substring match so behaviour never degrades
-			// below the previous best-effort check.
-			return Contains(xml, packageId);
-		}
-
-		return referencedIds.Any(id =>
-			string.Equals(id, packageId, StringComparison.OrdinalIgnoreCase)
-			|| (includeVariants && id.StartsWith($"{packageId}.", StringComparison.OrdinalIgnoreCase)));
-	}
-
-	/// <summary>
-	/// Returns the package identifiers declared in the given MSBuild XML, or null if the content
-	/// could not be parsed as XML.
-	/// </summary>
-	private static List<string>? TryGetReferencedPackageIds(string xml, string[] elementNames)
-	{
-		try
-		{
-			return [.. XDocument.Parse(xml)
-				.Descendants()
-				.Where(element => elementNames.Contains(element.Name.LocalName, StringComparer.OrdinalIgnoreCase))
-				.Select(element => element.Attribute("Include")?.Value ?? element.Attribute("Update")?.Value)
-				.Where(id => !string.IsNullOrWhiteSpace(id))
-				.Select(id => id!.Trim())];
-		}
-		catch (XmlException)
-		{
-			return null;
-		}
-	}
+		=> PackageReferenceXml.Declares(xml, packageId, includeVariants, PackageReferenceXml.VersionPin);
 }

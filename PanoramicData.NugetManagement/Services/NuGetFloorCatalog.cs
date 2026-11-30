@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using NuGet.Versioning;
 
 namespace PanoramicData.NugetManagement.Services;
@@ -43,8 +42,6 @@ public sealed class NuGetFloorCatalog
 	private readonly ConcurrentDictionary<string, NuGetVersion> _learned;
 	private readonly ConcurrentQueue<NuGetFloorBump> _bumps = new();
 	private readonly Lock _persistLock = new();
-
-	private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
 	/// <summary>
 	/// Initializes a new instance, loading any persisted floors.
@@ -141,27 +138,12 @@ public sealed class NuGetFloorCatalog
 		}
 	}
 
+	/// <remarks>
+	/// Best-effort: a floor learned in CI evaporates in a read-only environment, so only machines that
+	/// commit move the bar.
+	/// </remarks>
 	private void Persist()
-	{
-		if (string.IsNullOrEmpty(_filePath))
-		{
-			return;
-		}
-
-		try
-		{
-			var ordered = _learned
-				.OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
-				.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToNormalizedString());
-
-			File.WriteAllText(_filePath, JsonSerializer.Serialize(ordered, _jsonOptions));
-		}
-		catch
-		{
-			// Read-only environment (for example a deployed server): learning is best-effort. A floor
-			// learned in CI therefore evaporates, and only machines that commit move the bar.
-		}
-	}
+		=> LearnedFloorFile.TryWrite(_filePath, _learned.Select(kvp => KeyValuePair.Create(kvp.Key, kvp.Value.ToNormalizedString())));
 
 	private static Dictionary<string, NuGetVersion> Load(string? filePath, out string? loadFailure)
 	{
@@ -175,7 +157,7 @@ public sealed class NuGetFloorCatalog
 
 		try
 		{
-			var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(filePath));
+			var parsed = LearnedFloorFile.Read(filePath);
 			if (parsed is not null)
 			{
 				foreach (var (packageId, version) in parsed)

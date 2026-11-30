@@ -387,16 +387,10 @@ public class RepositoryContextBuilder : IDisposable
 
 	private static List<string> DetermineFilesToFetch(List<string> filePaths)
 	{
-		var toFetch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
 		// Always fetch the standard files if they exist
-		foreach (var file in _alwaysFetchFiles)
-		{
-			if (filePaths.Contains(file, StringComparer.OrdinalIgnoreCase))
-			{
-				toFetch.Add(file);
-			}
-		}
+		var toFetch = new HashSet<string>(
+			_alwaysFetchFiles.Where(file => filePaths.Contains(file, StringComparer.OrdinalIgnoreCase)),
+			StringComparer.OrdinalIgnoreCase);
 
 		toFetch.UnionWith(filePaths.Where(path => IsDeclarationSite(path) || IsWorkflowFile(path) || IsOtherFileRulesRead(path)));
 

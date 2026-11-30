@@ -5,7 +5,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// <summary>
 /// Checks that Authors and Company are set in Directory.Build.props.
 /// </summary>
-public class AuthorsAndCompanyRule : RuleBase
+public class AuthorsAndCompanyRule : DirectoryBuildPropsHolderRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "META-03";
@@ -20,48 +20,26 @@ public class AuthorsAndCompanyRule : RuleBase
 	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
-	{
-		var expected = context.Options.ExpectedCopyrightHolder;
-		var content = context.GetFileContent("Directory.Build.props");
-		if (content is null)
-		{
-			return Task.FromResult(Fail(
-				"Directory.Build.props not found.",
-				new RuleAdvisory
-				{
-					Summary = "Create Directory.Build.props with <Authors> and <Company>.",
-					Detail = $"No `Directory.Build.props` file was found. Create one with `<Authors>{expected}</Authors>` and `<Company>{expected}</Company>`.",
-					Data = new()
-					{
-						["file"] = "Directory.Build.props",
-						["expected_holder"] = expected,
-						["remediation_type"] = "ensure_xml_property",
-						["property_name"] = "Authors",
-						["property_value"] = expected
-					}
-				}));
-		}
+	protected override string PropertyName => "Authors";
 
-		var hasAuthors = HasMsBuildProperty(content, "Authors");
-		var hasCompany = HasMsBuildProperty(content, "Company");
+	/// <inheritdoc />
+	protected override string PropertyValueFor(string expected) => expected;
 
-		return Task.FromResult(hasAuthors && hasCompany
+	/// <inheritdoc />
+	protected override RuleResult WhenFileMissing(string expected)
+		=> HolderFailure(
+			"Directory.Build.props not found.",
+			"Create Directory.Build.props with <Authors> and <Company>.",
+			$"No `Directory.Build.props` file was found. Create one with `<Authors>{expected}</Authors>` and `<Company>{expected}</Company>`.",
+			expected);
+
+	/// <inheritdoc />
+	protected override RuleResult WhenFilePresent(string content, string expected)
+		=> HasMsBuildProperty(content, "Authors") && HasMsBuildProperty(content, "Company")
 			? Pass("Authors and Company are set in Directory.Build.props.")
-			: Fail(
+			: HolderFailure(
 				"Directory.Build.props is missing <Authors> and/or <Company>.",
-				new RuleAdvisory
-				{
-					Summary = $"Add <Authors>{expected}</Authors> and <Company>{expected}</Company>.",
-					Detail = $"`Directory.Build.props` is missing `<Authors>` and/or `<Company>`. Add `<Authors>{expected}</Authors>` and `<Company>{expected}</Company>` to a `<PropertyGroup>`.",
-					Data = new()
-					{
-						["file"] = "Directory.Build.props",
-						["expected_holder"] = expected,
-						["remediation_type"] = "ensure_xml_property",
-						["property_name"] = "Authors",
-						["property_value"] = expected
-					}
-				}));
-	}
+				$"Add <Authors>{expected}</Authors> and <Company>{expected}</Company>.",
+				$"`Directory.Build.props` is missing `<Authors>` and/or `<Company>`. Add `<Authors>{expected}</Authors>` and `<Company>{expected}</Company>` to a `<PropertyGroup>`.",
+				expected);
 }

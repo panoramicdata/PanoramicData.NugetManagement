@@ -5,7 +5,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// <summary>
 /// Checks that the CI workflow triggers on push and PR to main.
 /// </summary>
-public class CiWorkflowTriggersRule : RuleBase
+public class CiWorkflowTriggersRule : CiWorkflowRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "CI-02";
@@ -14,48 +14,25 @@ public class CiWorkflowTriggersRule : RuleBase
 	public override string RuleName => "CI triggers on push+PR to main";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.CiCd;
-
-	/// <inheritdoc />
 	public override AssessmentSeverity Severity => AssessmentSeverity.Error;
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
+	protected override RuleResult WorkflowNotFound(string ciWorkflowPath)
+		=> MissingWorkflowFailure(
+			ciWorkflowPath,
+			"CI workflow not found — cannot check triggers.",
+			$"Create `{ciWorkflowPath}` with push and pull_request triggers for the main branch",
+			$"Create `{ciWorkflowPath}` with `on: push: branches: [main]` and `on: pull_request: branches: [main]` triggers.");
+
+	/// <inheritdoc />
+	protected override RuleResult EvaluateWorkflow(RepositoryContext context, string ciWorkflowPath, string content)
 	{
-		var ciWorkflowPath = CiWorkflowPathResolver.Resolve(context);
-		var content = context.GetFileContent(ciWorkflowPath);
-		if (content is null)
-		{
-			return Task.FromResult(Fail(
-				"CI workflow not found — cannot check triggers.",
-				new RuleAdvisory
-				{
-					Summary = $"Create `{ciWorkflowPath}` with push and pull_request triggers for the main branch",
-					Detail = $"Create `{ciWorkflowPath}` with `on: push: branches: [main]` and `on: pull_request: branches: [main]` triggers.",
-					Data = new() { ["expected_path"] = ciWorkflowPath }
-				}));
-		}
-
-		var hasPush = Contains(content, "push:");
-		var hasPr = Contains(content, "pull_request:");
-		var hasMain = Contains(content, "main");
 		var missingTriggers = new List<string>();
-		if (!hasPush)
-		{
-			missingTriggers.Add("push");
-		}
+		AddIfMissing(missingTriggers, content, "push:", "push");
+		AddIfMissing(missingTriggers, content, "pull_request:", "pull_request");
+		AddIfMissing(missingTriggers, content, "main", "main branch");
 
-		if (!hasPr)
-		{
-			missingTriggers.Add("pull_request");
-		}
-
-		if (!hasMain)
-		{
-			missingTriggers.Add("main branch");
-		}
-
-		return Task.FromResult(hasPush && hasPr && hasMain
+		return missingTriggers.Count == 0
 			? Pass("CI workflow triggers on push and pull_request to main.")
 			: Fail(
 				"CI workflow does not trigger on both push and pull_request to main.",
@@ -68,6 +45,14 @@ public class CiWorkflowTriggersRule : RuleBase
 						["workflow_file"] = ciWorkflowPath,
 						["missing_triggers"] = missingTriggers.ToArray()
 					}
-				}));
+				});
+	}
+
+	private static void AddIfMissing(List<string> missing, string content, string search, string name)
+	{
+		if (!Contains(content, search))
+		{
+			missing.Add(name);
+		}
 	}
 }

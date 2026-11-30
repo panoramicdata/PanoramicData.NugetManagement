@@ -10,7 +10,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// not want them in its history. A file carrying the PanoramicData.Skills managed block is that
 /// repository's own to audit.
 /// </remarks>
-public class NoAiAttributionInstructionRule : RuleBase
+public class NoAiAttributionInstructionRule : AgentsMdRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "AI-06";
@@ -19,26 +19,16 @@ public class NoAiAttributionInstructionRule : RuleBase
 	public override string RuleName => "AGENTS.md forbids AI attribution in commits";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.AI;
+	protected override RuleResult WhenMissing()
+		=> NotApplicable("No AGENTS.md to check; AI-02 reports the missing file.");
 
 	/// <inheritdoc />
-	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
+	protected override RuleResult WhenManagedBySkills()
+		=> NotApplicable("AGENTS.md carries the PanoramicData.Skills managed block, which that repository audits.");
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
-	{
-		var content = context.GetFileContent("AGENTS.md");
-		if (content is null)
-		{
-			return Task.FromResult(NotApplicable("No AGENTS.md to check; AI-02 reports the missing file."));
-		}
-
-		if (Standards.HasManagedBlock(content))
-		{
-			return Task.FromResult(NotApplicable("AGENTS.md carries the PanoramicData.Skills managed block, which that repository audits."));
-		}
-
-		return Task.FromResult((content.Contains(Standards.NoAiAttributionInstruction, StringComparison.Ordinal)
+	protected override RuleResult WhenUnmanaged(string content)
+		=> (content.Contains(Standards.NoAiAttributionInstruction, StringComparison.Ordinal)
 			|| content.Contains(Standards.LegacyNoAiAttributionInstruction, StringComparison.Ordinal)
 			|| content.Contains(Standards.PriorityNoAiAttributionInstruction, StringComparison.Ordinal))
 			? Pass("AGENTS.md tells agents not to add AI attribution to commits.")
@@ -54,6 +44,5 @@ public class NoAiAttributionInstructionRule : RuleBase
 						["file"] = "AGENTS.md",
 						["line_content"] = Standards.NoAiAttributionInstruction
 					}
-				}));
-	}
+				});
 }
