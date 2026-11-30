@@ -89,30 +89,13 @@ public sealed class ActionVersionCatalog
 		=> LearnedFloorFile.TryWrite(_filePath, _learned.Select(kvp => KeyValuePair.Create(kvp.Key, $"v{kvp.Value}")));
 
 	private static Dictionary<string, int> Load(string? filePath)
+		// A corrupt or unreadable file yields no entries, falling back to the hardcoded defaults.
+		=> LearnedFloorFile.Load<int>(filePath, ParseSpec, out _);
+
+	private static bool ParseSpec(string? spec, out int major)
 	{
-		var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-		if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
-		{
-			return result;
-		}
-
-		try
-		{
-			var parsed = LearnedFloorFile.Read(filePath);
-			if (parsed is not null)
-			{
-				foreach (var (action, spec) in parsed)
-				{
-					result[action] = GitHubActionVersion.ParseMajor(spec);
-				}
-			}
-		}
-		catch
-		{
-			// Corrupt/unreadable file — fall back to hardcoded defaults.
-		}
-
-		return result;
+		major = GitHubActionVersion.ParseMajor(spec ?? string.Empty);
+		return true;
 	}
 
 	// ── Process-wide default instance used by the rules ──

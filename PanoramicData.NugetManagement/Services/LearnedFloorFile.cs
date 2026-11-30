@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 namespace PanoramicData.NugetManagement.Services;
@@ -44,4 +45,48 @@ internal static class LearnedFloorFile
 	/// <returns>The parsed entries, or null when the file holds JSON null.</returns>
 	public static Dictionary<string, string>? Read(string filePath)
 		=> JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(filePath));
+
+	/// <summary>The shape of a value parser: false means the entry is skipped.</summary>
+	/// <typeparam name="T">The parsed value type.</typeparam>
+	/// <param name="text">The stored text.</param>
+	/// <param name="value">The parsed value.</param>
+	public delegate bool TryParse<T>(string? text, [NotNullWhen(true)] out T? value);
+
+	/// <summary>
+	/// Loads a file into a case-insensitive dictionary, skipping entries the parser rejects. An
+	/// absent file is normal (nothing learned yet) and yields an empty result; a file that exists
+	/// but cannot be read or parsed yields an empty result and reports why through
+	/// <paramref name="loadFailure"/>.
+	/// </summary>
+	/// <typeparam name="T">The parsed value type.</typeparam>
+	/// <param name="filePath">The file to load, or null/empty for none.</param>
+	/// <param name="tryParse">Parses one stored value.</param>
+	/// <param name="loadFailure">Why the file was unreadable, or null.</param>
+	public static Dictionary<string, T> Load<T>(string? filePath, TryParse<T> tryParse, out string? loadFailure)
+	{
+		loadFailure = null;
+		var result = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+		if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+		{
+			return result;
+		}
+
+		try
+		{
+			foreach (var (key, text) in Read(filePath) ?? [])
+			{
+				if (tryParse(text, out var value))
+				{
+					result[key] = value;
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			loadFailure = $"{filePath}: {ex.Message}";
+			result.Clear();
+		}
+
+		return result;
+	}
 }
