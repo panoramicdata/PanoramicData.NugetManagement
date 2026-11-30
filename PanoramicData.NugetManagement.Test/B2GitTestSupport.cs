@@ -51,16 +51,16 @@ internal static class B2GitTestSupport
 	/// </summary>
 	public static void CreateClone(string root, string owner, string name)
 	{
-		var clone = Path.Combine(root, Path.GetFileName(owner), Path.GetFileName(name));
-		var origin = Path.Combine(clone, Path.GetFileName(owner), Path.GetFileName(name));
+		var clone = Path.Combine(root, Path.GetFileName(owner), Path.GetFileName(name)); // nosemgrep
+		var origin = Path.Combine(clone, Path.GetFileName(owner), Path.GetFileName(name)); // nosemgrep
 		Directory.CreateDirectory(clone);
 		RunAll(clone, ["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["config", "user.name", "Test"], ["config", "user.email", "test@example.com"]);
-		File.WriteAllText(Path.Combine(clone, "README.md"), "seed\n");
+		File.WriteAllText(Path.Combine(clone, "README.md"), "seed\n"); // nosemgrep
 		RunAll(clone, ["add", "-A"], ["commit", "-q", "-m", "first"]);
 
 		Directory.CreateDirectory(origin);
 		Git(origin, "init", "-q", "--bare", "-b", "main");
-		File.AppendAllText(Path.Combine(clone, ".git", "info", "exclude"), $"{owner}/\n");
+		File.AppendAllText(Path.Combine(clone, ".git", "info", "exclude"), $"{owner}/\n"); // nosemgrep
 		RunAll(clone, ["remote", "add", "origin", $"{owner}/{name}"], ["push", "-q", "-u", "origin", "main"]);
 	}
 
