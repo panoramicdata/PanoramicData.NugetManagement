@@ -43,8 +43,9 @@ internal static class B3GitScratch
 	}
 
 	/// <summary>Edits the committed file and adds an untracked one, so the tree is dirty.</summary>
-	public static async Task DirtyTreeAsync(string path, CancellationToken cancellationToken)
+	public static async Task DirtyTreeAsync(LocalRepoService service, CancellationToken cancellationToken)
 	{
+		var path = service.GetLocalPath(Repository);
 		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "changed\n", cancellationToken).ConfigureAwait(false);
 		await File.WriteAllTextAsync(Path.Combine(path, "new.txt"), "new\n", cancellationToken).ConfigureAwait(false);
 	}

@@ -155,15 +155,15 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 		return (service, await B3GitScratch.InitRepoAsync(service, TestContext.Current.CancellationToken).ConfigureAwait(false));
 	}
 
-	private static Task DirtyTreeAsync(string path)
-		=> B3GitScratch.DirtyTreeAsync(path, TestContext.Current.CancellationToken);
+	private static Task DirtyTreeAsync(LocalRepoService service)
+		=> B3GitScratch.DirtyTreeAsync(service, TestContext.Current.CancellationToken);
 
 	[Fact]
 	public async Task Stash_SetsEverythingAsideIncludingNewFiles_AndPopBringsItBack()
 	{
 		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await DirtyTreeAsync(path).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var (stashed, _) = await service.StashLocalChangesAsync("o/Sample", "test stash", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
@@ -183,7 +183,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	{
 		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await DirtyTreeAsync(path).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var made = await service.SnapshotLocalChangesAsync("o/Sample", "my snapshot", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
@@ -240,7 +240,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	{
 		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await DirtyTreeAsync(path).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var restored = await service.RestoreFileAsync("o/Sample", "tracked.txt", TestContext.Current.CancellationToken).ConfigureAwait(true);
 		var removed = await service.RestoreFileAsync("o/Sample", "new.txt", TestContext.Current.CancellationToken).ConfigureAwait(true);
