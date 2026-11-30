@@ -21,20 +21,12 @@ public class AiFixToolboxAllowlistTests(ITestOutputHelper output) : TestWithOutp
 	private readonly string _root = Directory.CreateTempSubdirectory("toolbox-allowlist-").FullName;
 
 	private void GivenFile(string relativePath, string content = "// before")
-	{
-		var full = Path.Combine(_root, relativePath.Replace('/', Path.DirectorySeparatorChar));
-		Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-		File.WriteAllText(full, content);
-	}
+		=> B1GitHarness.WriteFile(_root, relativePath, content);
 
 	public void Dispose()
 	{
 		GC.SuppressFinalize(this);
-
-		if (Directory.Exists(_root))
-		{
-			Directory.Delete(_root, recursive: true);
-		}
+		B1GitHarness.DeleteTreeQuietly(_root);
 	}
 
 	private static AiToolCall Write(string path, string content)

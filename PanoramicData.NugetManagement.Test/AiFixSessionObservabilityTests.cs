@@ -187,18 +187,12 @@ public class AiFixSessionObservabilityTests(ITestOutputHelper output) : AiFixObs
 			.GetProperty("content").GetString().Should().Be("Wrote n.txt.");
 	}
 
-	private abstract class RecordingModel : IChatModel
+	private abstract class RecordingModel : B1ChatModelBase
 	{
 		public List<IReadOnlyList<AiMessage>> Conversations { get; } = [];
 
-		public Task<AiModelTurn> NextAsync(
-			string systemPrompt,
-			IReadOnlyList<AiMessage> conversation,
-			IReadOnlyList<AiToolSpec> tools,
-			Action<AiStreamDelta>? onDelta,
-			CancellationToken cancellationToken)
+		protected override Task<AiModelTurn> NextTurn(IReadOnlyList<AiMessage> conversation)
 		{
-			FakeArguments.Accept(systemPrompt, tools, onDelta, cancellationToken);
 			Conversations.Add([.. conversation]);
 
 			return Next();

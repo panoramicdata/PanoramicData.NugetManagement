@@ -1,6 +1,4 @@
 using Microsoft.Extensions.Http;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Models;
@@ -48,10 +46,10 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		var headBefore = Git(Clone, "rev-parse", "HEAD");
 		var originBefore = Git(Origin, "rev-parse", "main");
 
-		var applied = await dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);
+		var applied = await ApplyAsync(dashboard, row);
 		applied.Should().NotBeEmpty("the remediation has to have written something for the gate to have anything to refuse");
 
-		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, row);
 
 		push.Success.Should().BeFalse();
 		push.WasRefused.Should().BeTrue();
@@ -72,9 +70,9 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		var row = Row();
 		var originBefore = Git(Origin, "rev-parse", "main");
 
-		await dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);
+		await ApplyAsync(dashboard, row);
 
-		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, row);
 
 		push.Success.Should().BeTrue(push.RefusalReason ?? push.FailureReason);
 		var pullRequest = push.PullRequest!;
@@ -108,7 +106,7 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		Git(Clone, "commit", "-q", "-m", "a local commit");
 		var localCommit = Git(Clone, "rev-parse", "HEAD");
 
-		var push = await dashboard.CommitAndPushAsync(Row(), "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, Row());
 
 		push.Success.Should().BeTrue(push.RefusalReason ?? push.FailureReason);
 		push.PullRequest!.HeadSha.Should().Be(localCommit, "with nothing staged the branch is the local commits");
@@ -122,9 +120,9 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		var dashboard = CreateClone(AlwaysBuilds);
 		var row = Row();
 		Git(Clone, "remote", "set-url", "--push", "origin", "no/such-remote");
-		await dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);
+		await ApplyAsync(dashboard, row);
 
-		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, row);
 
 		push.Success.Should().BeFalse();
 		push.PullRequest.Should().BeNull();
@@ -145,7 +143,7 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		Git(Clone, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "broken already");
 		Git(Clone, "push", "-q", "origin", "main");
 
-		var push = await dashboard.CommitAndPushAsync(Row(), "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, Row());
 
 		push.WasRefused.Should().BeFalse(push.RefusalReason);
 		push.NothingToDeliver.Should().BeTrue();
@@ -153,6 +151,12 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		_github.Calls.Should().BeEmpty();
 		Git(Origin, "branch", "--list", "gov/*").Should().BeEmpty();
 	}
+
+	private Task<CommitAndPushOutcome> PushAsync(DashboardService dashboard, RepositoryDashboardRow row)
+		=> dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+
+	private static Task<List<string>> ApplyAsync(DashboardService dashboard, RepositoryDashboardRow row)
+		=> dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);
 
 	private RepositoryDashboardRow Row() => new()
 	{
@@ -202,52 +206,16 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		Git(Clone, "config", "user.name", "Test");
 		Git(Clone, "config", "user.email", "test@example.com");
 
-		return CreateDashboardService();
-	}
-
-	private DashboardService CreateDashboardService()
-	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = _root });
-		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
-		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
-		var cache = new DashboardCacheService(NullLogger<DashboardCacheService>.Instance, Path.Combine(_root, "dashboard-cache.json"));
-
-		return DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
+		return B1GitHarness.CreateDashboardService(_root);
 	}
 
 	private static string Git(string workingDirectory, params string[] arguments)
-	{
-		var (exitCode, output) = LocalRepoService
-			.RunCommandAsync(workingDirectory, "git", arguments, CancellationToken.None)
-			.GetAwaiter()
-			.GetResult();
-
-		return exitCode == 0
-			? output.Trim()
-			: throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {output}");
-	}
+		=> B1GitHarness.Git(workingDirectory, arguments);
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_root))
-			{
-				// Git marks its object files read-only, which Directory.Delete will not remove.
-				foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-				{
-					File.SetAttributes(file, FileAttributes.Normal);
-				}
-
-				Directory.Delete(_root, recursive: true);
-			}
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		B1GitHarness.DeleteTreeQuietly(_root);
 		GC.SuppressFinalize(this);
 	}
 }

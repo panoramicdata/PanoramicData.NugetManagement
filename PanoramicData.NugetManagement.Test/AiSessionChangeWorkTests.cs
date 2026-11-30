@@ -26,18 +26,12 @@ public sealed class AiSessionChangeWorkTests(ITestOutputHelper output) : TestWit
 	}
 
 	/// <summary>A model that finishes straight away with a fixed summary, and records what it was asked.</summary>
-	private sealed class FinishingModel(string summary) : IChatModel
+	private sealed class FinishingModel(string summary) : B1ChatModelBase
 	{
 		public List<string> FirstTasks { get; } = [];
 
-		public Task<AiModelTurn> NextAsync(
-			string systemPrompt,
-			IReadOnlyList<AiMessage> conversation,
-			IReadOnlyList<AiToolSpec> tools,
-			Action<AiStreamDelta>? onDelta,
-			CancellationToken cancellationToken)
+		protected override Task<AiModelTurn> NextTurn(IReadOnlyList<AiMessage> conversation)
 		{
-			FakeArguments.Accept(systemPrompt, tools, onDelta, cancellationToken);
 			FirstTasks.Add(conversation[0].Content);
 
 			return Task.FromResult(new AiModelTurn(

@@ -14,10 +14,7 @@ public class AllGitHubRepositoriesTests(ITestOutputHelper output) : TestWithOutp
 {
 	private static readonly string[] _organizations = ["panoramicdata"];
 
-	private readonly string _temporaryDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
+	private readonly B1TempDirectory _temp = new();
 
 	[Fact]
 	public void ARepositoryDeclaringAPackageIdButPublishingNothingShouldGetARow()
@@ -309,15 +306,7 @@ public class AllGitHubRepositoriesTests(ITestOutputHelper output) : TestWithOutp
 			ResolutionOutcome = RepositoryResolutionOutcome.Resolved
 		};
 
-	private RuntimeSettingsService CreateSettings()
-	{
-		Directory.CreateDirectory(_temporaryDirectory);
-
-		return new RuntimeSettingsService(
-			Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" }),
-			NullLogger<RuntimeSettingsService>.Instance,
-			Path.Combine(_temporaryDirectory, "runtime-settings.json"));
-	}
+	private RuntimeSettingsService CreateSettings() => _temp.CreateSettings();
 
 	private List<NavItem> BuildTree(List<RepositoryDashboardRow> rows)
 	{
@@ -328,10 +317,7 @@ public class AllGitHubRepositoriesTests(ITestOutputHelper output) : TestWithOutp
 			settings.SetAutoExcluded(row.RepositoryFullName, row.AutoExclusionReason);
 		}
 
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_temporaryDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
+		var cache = _temp.CreateCache(rows);
 
 		return new NavTreeDataProvider(
 			cache,
@@ -342,18 +328,7 @@ public class AllGitHubRepositoriesTests(ITestOutputHelper output) : TestWithOutp
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_temporaryDirectory))
-			{
-				Directory.Delete(_temporaryDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		_temp.Dispose();
 		GC.SuppressFinalize(this);
 	}
 }

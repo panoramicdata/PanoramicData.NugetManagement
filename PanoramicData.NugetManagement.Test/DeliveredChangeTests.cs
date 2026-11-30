@@ -7,41 +7,15 @@ namespace PanoramicData.NugetManagement.Test;
 /// Tests for <see cref="DeliveredChange"/>: the change set kept on a work item before the pipeline resets
 /// the clone, so the Changes tab can still show what was delivered.
 /// </summary>
-public class DeliveredChangeTests : TestWithOutput, IDisposable
+public class DeliveredChangeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
 {
-	private readonly string _root = Path.Combine(Path.GetTempPath(), "nugetmanagement-tests", $"delivered-{Guid.NewGuid():n}");
+	private readonly string _root = B1GitHarness.InitRepository("delivered", ("keep.txt", "one\n"), ("gone.txt", "bye\n"));
 	private readonly CloneChangeReader _reader = new();
-
-	public DeliveredChangeTests(ITestOutputHelper output)
-		: base(output)
-	{
-		Directory.CreateDirectory(_root);
-		Git("init", "-q");
-		Git("config", "user.email", "t@example.com");
-		Git("config", "user.name", "t");
-		Git("config", "core.autocrlf", "false");
-		File.WriteAllText(Path.Combine(_root, "keep.txt"), "one\n");
-		File.WriteAllText(Path.Combine(_root, "gone.txt"), "bye\n");
-		Git("add", "-A");
-		Git("commit", "-q", "-m", "init");
-	}
 
 	public void Dispose()
 	{
-		foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-		{
-			File.SetAttributes(file, FileAttributes.Normal);
-		}
-
-		Directory.Delete(_root, recursive: true);
+		B1GitHarness.DeleteTree(_root);
 		GC.SuppressFinalize(this);
-	}
-
-	private void Git(params string[] args)
-	{
-		var (ok, output) = LocalRepoService.RunCommandWithStreamingAsync(_root, "git", args, null, CancellationToken.None, null).GetAwaiter().GetResult();
-
-		ok.Should().BeTrue($"git {string.Join(' ', args)} should work: {output}");
 	}
 
 	[Fact]

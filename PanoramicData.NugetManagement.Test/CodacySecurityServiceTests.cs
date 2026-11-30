@@ -80,6 +80,34 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 		finding.ScanType.Should().BeNull();
 	}
 
+	private static readonly DateTimeOffset _now = new(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
+
+	/// <summary>Drains a pager whose pages are answered by <paramref name="page"/>, one call per page.</summary>
+	private static Task<IReadOnlyList<SrmItem>> DrainAsync(Func<string?, (IReadOnlyList<SrmItem> Items, string? Cursor)> page)
+		=> CodacySecurityPager.DrainAsync(
+			(cursor, _) => Task.FromResult(page(cursor)),
+			TestContext.Current.CancellationToken);
+
+	/// <summary>Counts how many times a memo went to fetch, and answers with an empty tracked report.</summary>
+	private sealed class CountingFetch
+	{
+		public int Count { get; private set; }
+
+		public Task<CodacySecurityReport> Succeed()
+		{
+			Count++;
+
+			return Task.FromResult(new CodacySecurityReport { IsTracked = true, Findings = [] });
+		}
+
+		public Task<CodacySecurityReport> Fail()
+		{
+			Count++;
+
+			throw new InvalidOperationException("Codacy unreachable");
+		}
+	}
+
 	[Fact]
 	public async Task DrainAsync_FollowsTheCursorUntilItRunsOut()
 	{
@@ -91,14 +119,13 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 		]);
 		var cursorsAsked = new List<string?>();
 
-		var items = await CodacySecurityPager.DrainAsync(
-			(cursor, _) =>
-			{
-				cursorsAsked.Add(cursor);
-				var page = pages.Dequeue();
-				return Task.FromResult<(IReadOnlyList<SrmItem>, string?)>((page.Items, page.Cursor));
-			},
-			TestContext.Current.CancellationToken);
+		var items = await DrainAsync(cursor =>
+		{
+			cursorsAsked.Add(cursor);
+			var page = pages.Dequeue();
+
+			return (page.Items, page.Cursor);
+		});
 
 		items.Should().HaveCount(3);
 		cursorsAsked.Should().Equal([null, "2", "3"]);
@@ -109,13 +136,12 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 	{
 		var calls = 0;
 
-		var items = await CodacySecurityPager.DrainAsync(
-			(_, _) =>
-			{
-				calls++;
-				return Task.FromResult<(IReadOnlyList<SrmItem>, string?)>(([Item()], null));
-			},
-			TestContext.Current.CancellationToken);
+		var items = await DrainAsync(_ =>
+		{
+			calls++;
+
+			return ([Item()], null);
+		});
 
 		items.Should().ContainSingle();
 		calls.Should().Be(1);
@@ -127,13 +153,12 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 		// A cursor that never advances would otherwise page forever against a live API.
 		var calls = 0;
 
-		var items = await CodacySecurityPager.DrainAsync(
-			(_, _) =>
-			{
-				calls++;
-				return Task.FromResult<(IReadOnlyList<SrmItem>, string?)>(([Item()], "stuck"));
-			},
-			TestContext.Current.CancellationToken);
+		var items = await DrainAsync(_ =>
+		{
+			calls++;
+
+			return ([Item()], "stuck");
+		});
 
 		calls.Should().Be(2, "the second page repeated the cursor the first one returned");
 		items.Should().HaveCount(2);
@@ -143,40 +168,26 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 	public async Task Memo_AnswersThreeRulesWithOneFetch()
 	{
 		var memo = new CodacySecurityMemo(TimeSpan.FromMinutes(2));
-		var now = new DateTimeOffset(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
-		var fetches = 0;
-
-		Task<CodacySecurityReport> Fetch()
-		{
-			fetches++;
-			return Task.FromResult(new CodacySecurityReport { IsTracked = true, Findings = [] });
-		}
+		var fetch = new CountingFetch();
 
 		for (var i = 0; i < 3; i++)
 		{
-			_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", now, Fetch);
+			_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", _now, fetch.Succeed);
 		}
 
-		fetches.Should().Be(1);
+		fetch.Count.Should().Be(1);
 	}
 
 	[Fact]
 	public async Task Memo_FetchesAgainForADifferentRepository()
 	{
 		var memo = new CodacySecurityMemo(TimeSpan.FromMinutes(2));
-		var now = new DateTimeOffset(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
-		var fetches = 0;
+		var fetch = new CountingFetch();
 
-		Task<CodacySecurityReport> Fetch()
-		{
-			fetches++;
-			return Task.FromResult(new CodacySecurityReport { IsTracked = true, Findings = [] });
-		}
+		_ = await memo.GetOrAddAsync("panoramicdata/A", _now, fetch.Succeed);
+		_ = await memo.GetOrAddAsync("panoramicdata/B", _now, fetch.Succeed);
 
-		_ = await memo.GetOrAddAsync("panoramicdata/A", now, Fetch);
-		_ = await memo.GetOrAddAsync("panoramicdata/B", now, Fetch);
-
-		fetches.Should().Be(2);
+		fetch.Count.Should().Be(2);
 	}
 
 	[Fact]
@@ -184,19 +195,12 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 	{
 		// A later assessment must see Codacy's current answer, not the one the last one cached.
 		var memo = new CodacySecurityMemo(TimeSpan.FromMinutes(2));
-		var now = new DateTimeOffset(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
-		var fetches = 0;
+		var fetch = new CountingFetch();
 
-		Task<CodacySecurityReport> Fetch()
-		{
-			fetches++;
-			return Task.FromResult(new CodacySecurityReport { IsTracked = true, Findings = [] });
-		}
+		_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", _now, fetch.Succeed);
+		_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", _now.AddMinutes(3), fetch.Succeed);
 
-		_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", now, Fetch);
-		_ = await memo.GetOrAddAsync("panoramicdata/Sample.Api", now.AddMinutes(3), Fetch);
-
-		fetches.Should().Be(2);
+		fetch.Count.Should().Be(2);
 	}
 
 	[Fact]
@@ -204,22 +208,15 @@ public class CodacySecurityServiceTests(ITestOutputHelper output) : TestWithOutp
 	{
 		// Caching a transient failure would silence the security rules for the whole window.
 		var memo = new CodacySecurityMemo(TimeSpan.FromMinutes(2));
-		var now = new DateTimeOffset(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
-		var fetches = 0;
+		var fetch = new CountingFetch();
 
-		Task<CodacySecurityReport> Failing()
+		for (var attempt = 0; attempt < 2; attempt++)
 		{
-			fetches++;
-			throw new InvalidOperationException("Codacy unreachable");
+			var act = async () => await memo.GetOrAddAsync("panoramicdata/Sample.Api", _now, fetch.Fail).ConfigureAwait(false);
+			await act.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(true);
 		}
 
-		var first = async () => await memo.GetOrAddAsync("panoramicdata/Sample.Api", now, Failing).ConfigureAwait(false);
-		await first.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(true);
-
-		var second = async () => await memo.GetOrAddAsync("panoramicdata/Sample.Api", now, Failing).ConfigureAwait(false);
-		await second.Should().ThrowAsync<InvalidOperationException>().ConfigureAwait(true);
-
-		fetches.Should().Be(2);
+		fetch.Count.Should().Be(2);
 	}
 
 	[Fact]

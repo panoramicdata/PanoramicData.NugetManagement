@@ -82,7 +82,7 @@ public class CopyrightOverrideTests(ITestOutputHelper output) : TestWithOutput(o
 	[Fact]
 	public async Task Remediation_RemovesTheElementKeepingLineEndings_ThenTheRulePasses()
 	{
-		var root = NewRoot();
+		var root = B1GitHarness.CreateTempDirectory("lic05");
 		try
 		{
 			var path = Path.Combine(root, "Acme.Lib.csproj");
@@ -108,7 +108,7 @@ public class CopyrightOverrideTests(ITestOutputHelper output) : TestWithOutput(o
 	[Fact]
 	public async Task Remediation_KeepsTheBom()
 	{
-		var root = NewRoot();
+		var root = B1GitHarness.CreateTempDirectory("lic05");
 		try
 		{
 			var path = Path.Combine(root, "Acme.Lib.csproj");
@@ -129,7 +129,7 @@ public class CopyrightOverrideTests(ITestOutputHelper output) : TestWithOutput(o
 	[Fact]
 	public async Task Remediation_RefusesAPathOutsideTheRepository()
 	{
-		var root = NewRoot();
+		var root = B1GitHarness.CreateTempDirectory("lic05");
 		var outside = Path.Combine(Path.GetTempPath(), "lic05-outside-" + Guid.NewGuid().ToString("N") + ".csproj");
 		try
 		{
@@ -167,25 +167,9 @@ public class CopyrightOverrideTests(ITestOutputHelper output) : TestWithOutput(o
 		new RemediationRegistry().CanRemediate(bare).Should().BeFalse();
 	}
 
-	private static string NewRoot()
-	{
-		var root = Path.Combine(Path.GetTempPath(), "lic05-" + Guid.NewGuid().ToString("N"));
-		Directory.CreateDirectory(root);
-		return root;
-	}
-
 	private static async Task<RuleResult> Evaluate(Dictionary<string, string> files)
 	{
-		var context = new RepositoryContext
-		{
-			FullName = "test-org/Acme.Lib",
-			Name = "Acme.Lib",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = new RepoOptions(),
-			FilePaths = [.. files.Keys],
-			FileContents = files
-		};
+		var context = B1RuleFixtures.Context("test-org/Acme.Lib", files);
 
 		return await new CopyrightOverrideRule().EvaluateAsync(context, CancellationToken.None).ConfigureAwait(false);
 	}

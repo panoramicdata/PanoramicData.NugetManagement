@@ -66,7 +66,7 @@ public class CopyrightOverrideFixtureTests(ITestOutputHelper output) : TestWithO
 	[Fact]
 	public async Task Remediation_LeavesAFixtureProjectUntouched_EvenWhenACraftedAdvisoryListsIt()
 	{
-		var root = NewRoot();
+		var root = B1GitHarness.CreateTempDirectory("lic05fx");
 		try
 		{
 			var fixture = Path.Combine(root, "Acme.Lib.Test", "Fixtures", "Sample", "Sample.csproj");
@@ -96,7 +96,7 @@ public class CopyrightOverrideFixtureTests(ITestOutputHelper output) : TestWithO
 	[Fact]
 	public async Task Remediation_LeavesThirdPartyValuesAlone()
 	{
-		var root = NewRoot();
+		var root = B1GitHarness.CreateTempDirectory("lic05fx");
 		try
 		{
 			var real = Path.Combine(root, "Acme.Lib", "Acme.Lib.csproj");
@@ -116,25 +116,9 @@ public class CopyrightOverrideFixtureTests(ITestOutputHelper output) : TestWithO
 		}
 	}
 
-	private static string NewRoot()
-	{
-		var root = Path.Combine(Path.GetTempPath(), "lic05fx-" + Guid.NewGuid().ToString("N"));
-		Directory.CreateDirectory(root);
-		return root;
-	}
-
 	private static async Task<RuleResult> Evaluate(Dictionary<string, string> files)
 	{
-		var context = new RepositoryContext
-		{
-			FullName = "test-org/Acme.Lib",
-			Name = "Acme.Lib",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = new RepoOptions(),
-			FilePaths = [.. files.Keys],
-			FileContents = files
-		};
+		var context = B1RuleFixtures.Context("test-org/Acme.Lib", files);
 
 		return await new CopyrightOverrideRule().EvaluateAsync(context, CancellationToken.None).ConfigureAwait(false);
 	}

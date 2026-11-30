@@ -15,34 +15,21 @@ public class DependabotTriageServiceTests(ITestOutputHelper output) : TestWithOu
 	private const string _ciPath = ".github/workflows/ci.yml";
 	private const string _codeQlPath = ".github/workflows/codeql.yml";
 
-	private static RepositoryIssue PullRequest(int number, string title, string author = "dependabot[bot]")
-		=> new()
-		{
-			Number = number,
-			Title = title,
-			IsPullRequest = true,
-			HtmlUrl = $"https://github.com/panoramicdata/Athonet.Api/pull/{number}",
-			AuthorLogin = author,
-			CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
-		};
+	private const string _repository = "panoramicdata/Athonet.Api";
 
-	private static RepositoryContext Ctx(params (string Path, string Content)[] files) => new()
-	{
-		FullName = "panoramicdata/Athonet.Api",
-		Name = "Athonet.Api",
-		DefaultBranch = "main",
-		CurrentBranch = "main",
-		Options = new RepoOptions(),
-		FilePaths = [.. files.Select(f => f.Path)],
-		FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-	};
+	private static readonly DateTimeOffset _raised = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+	private static RepositoryIssue PullRequest(int number, string title, string author = "dependabot[bot]")
+		=> B1RuleFixtures.PullRequest(_repository, number, title, _raised, author);
+
+	private static RepositoryContext Ctx(params (string Path, string Content)[] files)
+		=> B1RuleFixtures.Context(_repository, files);
 
 	private static (string, string) Packages(string packageId, string version)
-		=> (_packagesProps,
-			$"""<Project><ItemGroup><PackageVersion Include="{packageId}" Version="{version}" /></ItemGroup></Project>""");
+		=> B1RuleFixtures.PackageVersions(_packagesProps, (packageId, version));
 
 	private static (string, string) Workflow(string path, params string[] uses)
-		=> (path, "jobs:\n  build:\n    steps:\n" + string.Concat(uses.Select(u => $"    - uses: {u}\n")));
+		=> B1RuleFixtures.Workflow(path, uses);
 
 	private static RuleResult Failing(string ruleId) => new()
 	{
@@ -130,11 +117,7 @@ public class DependabotTriageServiceTests(ITestOutputHelper output) : TestWithOu
 	/// once, and they all live in the one props file.
 	/// </remarks>
 	private static (string, string) PackagesMany(params (string Id, string Version)[] packages)
-		=> (_packagesProps,
-			"<Project><ItemGroup>"
-				+ string.Concat(packages.Select(p =>
-					$"""<PackageVersion Include="{p.Id}" Version="{p.Version}" />"""))
-				+ "</ItemGroup></Project>");
+		=> B1RuleFixtures.PackageVersions(_packagesProps, packages);
 
 	/// <summary>
 	/// A grouped pull request, with the body Dependabot writes for one.
@@ -142,19 +125,12 @@ public class DependabotTriageServiceTests(ITestOutputHelper output) : TestWithOu
 	private static RepositoryIssue GroupedPullRequest(
 		int number,
 		params (string Name, string From, string To)[] bumps)
-		=> new()
-		{
-			Number = number,
-			Title = $"Bump the group with {bumps.Length} updates",
-			IsPullRequest = true,
-			HtmlUrl = $"https://github.com/panoramicdata/Athonet.Api/pull/{number}",
-			AuthorLogin = "dependabot[bot]",
-			CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
-			Body = string.Join(
-				"\n",
-				bumps.Select(b =>
-					$"Updated [{b.Name}](https://github.com/example/{b.Name}) from {b.From} to {b.To}."))
-		};
+		=> B1RuleFixtures.PullRequest(
+			_repository,
+			number,
+			$"Bump the group with {bumps.Length} updates",
+			_raised,
+			body: B1RuleFixtures.BumpBody(bumps));
 
 	[Fact]
 	public void GroupedPullRequestWithNoBody_IsUnrecognisedAndCarriesNoProposal()
@@ -193,24 +169,27 @@ public class DependabotTriageServiceTests(ITestOutputHelper output) : TestWithOu
 			"the satisfied half is not what is outstanding, and naming it would read as though it were");
 	}
 
+	/// <summary>
+	/// A grouped pull request moving Serilog and refit, both still behind, with PKG-07 failing for the
+	/// packages named.
+	/// </summary>
+	private static DependabotTriage TriageSerilogRefitGroup(params string[] namedPackages)
+		=> TriageOne(
+			GroupedPullRequest(1, ("Serilog", "3.0.0", "4.0.0"), ("refit", "6.0.0", "7.0.0")),
+			Ctx(PackagesMany(("Serilog", "3.0.0"), ("refit", "6.0.0"))),
+			[FailingNamingPackages("PKG-07", namedPackages)],
+			ruleId => ruleId == "PKG-07");
+
 	[Fact]
 	public void GroupWhereEveryOutstandingBumpIsCovered_IsCovered()
-		=> TriageOne(
-				GroupedPullRequest(1, ("Serilog", "3.0.0", "4.0.0"), ("refit", "6.0.0", "7.0.0")),
-				Ctx(PackagesMany(("Serilog", "3.0.0"), ("refit", "6.0.0"))),
-				[FailingNamingPackages("PKG-07", "Serilog", "refit")],
-				ruleId => ruleId == "PKG-07")
+		=> TriageSerilogRefitGroup("Serilog", "refit")
 			.Verdict.Should().Be(
 				DependabotVerdict.ValidCovered,
 				"one failing rule names both, so its remediation moves the whole pull request");
 
 	[Fact]
 	public void GroupWhereOnlySomeOutstandingBumpsAreCovered_IsNotCovered()
-		=> TriageOne(
-				GroupedPullRequest(1, ("Serilog", "3.0.0", "4.0.0"), ("refit", "6.0.0", "7.0.0")),
-				Ctx(PackagesMany(("Serilog", "3.0.0"), ("refit", "6.0.0"))),
-				[FailingNamingPackages("PKG-07", "Serilog")],
-				ruleId => ruleId == "PKG-07")
+		=> TriageSerilogRefitGroup("Serilog")
 			.Verdict.Should().NotBe(
 				DependabotVerdict.ValidCovered,
 				"reporting the pull request as covered would have it wait indefinitely for a fix that "

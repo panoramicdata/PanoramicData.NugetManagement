@@ -15,16 +15,8 @@ namespace PanoramicData.NugetManagement.Test;
 /// </remarks>
 public class DependencyMentionScannerTests(ITestOutputHelper output) : TestWithOutput(output)
 {
-	private static RepositoryContext Ctx(params (string Path, string Content)[] files) => new()
-	{
-		FullName = "panoramicdata/Athonet.Api",
-		Name = "Athonet.Api",
-		DefaultBranch = "main",
-		CurrentBranch = "main",
-		Options = new RepoOptions(),
-		FilePaths = [.. files.Select(f => f.Path)],
-		FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-	};
+	private static RepositoryContext Ctx(params (string Path, string Content)[] files)
+		=> B1RuleFixtures.Context("panoramicdata/Athonet.Api", files);
 
 	private static bool Mentions(RepositoryContext context, string name)
 		=> DependencyMentionScanner.Mentions(
@@ -156,16 +148,7 @@ public class DependencyMentionScannerTests(ITestOutputHelper output) : TestWithO
 	private static RepositoryContext CtxWithUnreadPath(
 		string unreadPath,
 		params (string Path, string Content)[] files)
-		=> new()
-		{
-			FullName = "panoramicdata/Athonet.Api",
-			Name = "Athonet.Api",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = new RepoOptions(),
-			FilePaths = [.. files.Select(f => f.Path), unreadPath],
-			FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-		};
+		=> B1RuleFixtures.ContextWithUnreadPath("panoramicdata/Athonet.Api", unreadPath, files);
 
 	[Fact]
 	public void ADeclarationSiteWhoseContentWasNotRead_CountsAsAMention()
