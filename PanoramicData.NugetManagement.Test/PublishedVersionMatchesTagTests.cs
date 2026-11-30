@@ -35,24 +35,14 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 		result.Passed.Should().BeFalse("3.264.11 is a later release than 3.240.3");
 	}
 
-	[Fact]
-	public async Task ShouldPass_WhenPublishedMatchesTheTag()
+	[Theory]
+	[InlineData("1.0.55", "1.0.55")]
+	// A clone that has not fetched recently knows an older tag than the estate has published.
+	// That is a stale clone, not a failed release.
+	[InlineData("1.0.55", "1.0.60")]
+	public async Task ShouldPass_WhenPublishedMatchesOrIsAheadOfTheTag(string tag, string published)
 	{
-		var context = CreateContext(latestTag: "1.0.55", latestPublishedVersion: "1.0.55");
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
-
-		result.Passed.Should().BeTrue();
-	}
-
-	[Fact]
-	public async Task ShouldPass_WhenPublishedIsAheadOfTheNewestLocalTag()
-	{
-		// A clone that has not fetched recently knows an older tag than the estate has published.
-		// That is a stale clone, not a failed release.
-		var context = CreateContext(latestTag: "1.0.55", latestPublishedVersion: "1.0.60");
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
+		var result = await EvaluateAsync(tag, published);
 
 		result.Passed.Should().BeTrue();
 	}
@@ -60,9 +50,7 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 	[Fact]
 	public async Task ShouldFail_WhenTaggedButNeverPublished()
 	{
-		var context = CreateContext(latestTag: "1.0.0", latestPublishedVersion: null);
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
+		var result = await EvaluateAsync("1.0.0", null);
 
 		result.Passed.Should().BeFalse("a tagged repository with nothing on nuget.org is the worst case, not an unknown");
 	}
@@ -71,9 +59,7 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 	public async Task ShouldNotApply_WhenNoTagIsKnown()
 	{
 		// Not cloned, or never tagged: the comparison cannot be made, and saying so beats passing.
-		var context = CreateContext(latestTag: null, latestPublishedVersion: "1.0.0");
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
+		var result = await EvaluateAsync(null, "1.0.0");
 
 		result.IsApplicable.Should().BeFalse();
 	}
@@ -81,12 +67,7 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 	[Fact]
 	public async Task ShouldNotApply_WhenTheRepositoryPublishesNothing()
 	{
-		var context = CreateContext(
-			latestTag: "1.0.0",
-			latestPublishedVersion: null,
-			options: new RepoOptions { IsPackable = false });
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
+		var result = await EvaluateAsync("1.0.0", null, new RepoOptions { IsPackable = false });
 
 		result.Passed.Should().BeTrue();
 	}
@@ -94,9 +75,7 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 	[Fact]
 	public async Task ShouldToleratePrefixedTags()
 	{
-		var context = CreateContext(latestTag: "v1.0.55", latestPublishedVersion: "1.0.55");
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
+		var result = await EvaluateAsync("v1.0.55", "1.0.55");
 
 		result.Passed.Should().BeTrue("a leading v is a tag convention, not a different version");
 	}
@@ -213,6 +192,9 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 
 	private static IRule Rule() => RuleRegistry.Rules.First(r => r.RuleId == "CI-11");
 
+	private static Task<RuleResult> EvaluateAsync(string? tag, string? published, RepoOptions? options = null)
+		=> Rule().EvaluateAsync(CreateContext(tag, published, options), CancellationToken.None);
+
 	private static PublishedVersionMatchesTagRule Rule(DateTimeOffset now)
 		=> new(new FakeTimeProvider(now));
 
@@ -234,21 +216,6 @@ public class PublishedVersionMatchesTagTests(ITestOutputHelper output) : TestWit
 		string? latestTag,
 		string? latestPublishedVersion,
 		RepoOptions? options = null,
-		ReleaseRun? releaseRun = null) => new()
-		{
-			FullName = "test-org/Acme.Widget",
-			Name = "Acme.Widget",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = options ?? new RepoOptions(),
-			FilePaths = ["Acme.Widget/Acme.Widget.csproj"],
-			FileContents = new()
-			{
-				["Acme.Widget/Acme.Widget.csproj"] =
-					"<Project><PropertyGroup><GeneratePackageOnBuild>true</GeneratePackageOnBuild></PropertyGroup></Project>"
-			},
-			LatestTag = latestTag,
-			LatestPublishedVersion = latestPublishedVersion,
-			ReleaseRun = releaseRun
-		};
+		ReleaseRun? releaseRun = null)
+		=> B3ReleaseTestContext.Create(latestTag, latestPublishedVersion, options, releaseRun);
 }

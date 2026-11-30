@@ -1,4 +1,5 @@
 using PanoramicData.NugetManagement.Models;
+using PanoramicData.NugetManagement.Rules;
 using PanoramicData.NugetManagement.Services;
 
 namespace PanoramicData.NugetManagement.Test;
@@ -55,7 +56,7 @@ public class SelfAssessmentTests : TestWithOutput
 		// Walk up from the test assembly output directory to find the repo root.
 		// Typical output path: bin/Debug/net10.0/
 		var testAssemblyDir = AppContext.BaseDirectory;
-		var repoRoot = FindRepoRoot(testAssemblyDir)
+		var repoRoot = B3RepoRoot.Find(testAssemblyDir)
 			?? throw new InvalidOperationException(
 				$"Could not find repository root from {testAssemblyDir}. " +
 				"Expected to find PanoramicData.NugetManagement.slnx in an ancestor directory.");
@@ -94,15 +95,7 @@ public class SelfAssessmentTests : TestWithOutput
 			}
 		}
 
-		foreach (var graced in failures.Where(r => _graceDependentRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[grace] {graced.RuleId}: {graced.Message}");
-		}
-
-		foreach (var external in failures.Where(r => _externallyMeasuredRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[external] {external.RuleId}: {external.Message}");
-		}
+		ReportExcludedFailures(failures);
 
 		failures
 			.Where(r => !IsExcluded(r))
@@ -116,25 +109,9 @@ public class SelfAssessmentTests : TestWithOutput
 		 .Where(r => r.Severity is AssessmentSeverity.Critical or AssessmentSeverity.Error)
 			.ToList();
 
-		var failures = new List<RuleResult>();
-		foreach (var rule in errorRules)
-		{
-			var result = await rule.EvaluateAsync(_context, CancellationToken.None);
-			if (!result.Passed)
-			{
-				failures.Add(result);
-			}
-		}
+		var failures = (await EvaluateAllAsync(errorRules)).Where(r => !r.Passed).ToList();
 
-		foreach (var graced in failures.Where(r => _graceDependentRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[grace] {graced.RuleId}: {graced.Message}");
-		}
-
-		foreach (var external in failures.Where(r => _externallyMeasuredRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[external] {external.RuleId}: {external.Message}");
-		}
+		ReportExcludedFailures(failures);
 
 		failures
 			.Where(r => !IsExcluded(r))
@@ -162,11 +139,7 @@ public class SelfAssessmentTests : TestWithOutput
 	[Fact]
 	public async Task SelfAssessment_RepoAssessmentShouldBeCompliant()
 	{
-		var ruleResults = new List<RuleResult>();
-		foreach (var rule in RuleRegistry.Rules)
-		{
-			ruleResults.Add(await rule.EvaluateAsync(_context, CancellationToken.None));
-		}
+		var ruleResults = await EvaluateAllAsync(RuleRegistry.Rules);
 
 		var assessment = new RepoAssessment
 		{
@@ -186,34 +159,35 @@ public class SelfAssessmentTests : TestWithOutput
 			.Where(r => !r.Passed && r.Severity is AssessmentSeverity.Critical or AssessmentSeverity.Error)
 			.ToList();
 
-		foreach (var graced in criticalOrErrorFailures.Where(r => _graceDependentRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[grace] {graced.RuleId}: {graced.Message}");
-		}
-
-		foreach (var external in criticalOrErrorFailures.Where(r => _externallyMeasuredRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[external] {external.RuleId}: {external.Message}");
-		}
+		ReportExcludedFailures(criticalOrErrorFailures);
 
 		criticalOrErrorFailures
 			.Where(r => !IsExcluded(r))
 			.Should().BeEmpty("the repository should have zero Critical- or Error-severity failures outside the grace-dependent and externally measured rules");
 	}
 
-	private static string? FindRepoRoot(string startDir)
-	{
-		var dir = startDir;
-		while (dir is not null)
-		{
-			if (File.Exists(Path.Combine(dir, "PanoramicData.NugetManagement.slnx")))
-			{
-				return dir;
-			}
 
-			dir = Directory.GetParent(dir)?.FullName;
+	private async Task<List<RuleResult>> EvaluateAllAsync(IEnumerable<IRule> rules)
+	{
+		var results = new List<RuleResult>();
+		foreach (var rule in rules)
+		{
+			results.Add(await rule.EvaluateAsync(_context, CancellationToken.None).ConfigureAwait(false));
 		}
 
-		return null;
+		return results;
+	}
+
+	private void ReportExcludedFailures(IReadOnlyCollection<RuleResult> failures)
+	{
+		foreach (var graced in failures.Where(r => _graceDependentRuleIds.Contains(r.RuleId)))
+		{
+			Output.WriteLine($"[grace] {graced.RuleId}: {graced.Message}");
+		}
+
+		foreach (var external in failures.Where(r => _externallyMeasuredRuleIds.Contains(r.RuleId)))
+		{
+			Output.WriteLine($"[external] {external.RuleId}: {external.Message}");
+		}
 	}
 }

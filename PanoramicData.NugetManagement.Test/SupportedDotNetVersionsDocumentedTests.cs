@@ -128,21 +128,6 @@ public class SupportedDotNetVersionsDocumentedTests(ITestOutputHelper output) : 
 		result.IsApplicable.Should().BeFalse();
 	}
 
-	private static async Task<RuleResult> Evaluate(Dictionary<string, string> files)
-	{
-		var context = new RepositoryContext
-		{
-			FullName = "test-org/Acme.Lib",
-			Name = "Acme.Lib",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = new RepoOptions(),
-			FilePaths = [.. files.Keys],
-			FileContents = files
-		};
-
-		return await RuleRegistry.Rules.Single(r => r.RuleId == "DOC-02")
-			.EvaluateAsync(context, CancellationToken.None)
-			.ConfigureAwait(false);
-	}
+	private static Task<RuleResult> Evaluate(Dictionary<string, string> files)
+		=> B3RuleHarness.EvaluateAsync("DOC-02", "test-org/Acme.Lib", files);
 }

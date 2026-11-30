@@ -29,6 +29,15 @@ public class WorkPersistenceTests(ITestOutputHelper output) : TestWithOutput(out
 		GC.SuppressFinalize(this);
 	}
 
+	private static WorkLaneService SaveAndRestore(WorkQueueStore store, WorkLaneService service)
+	{
+		store.Save(service.Snapshot());
+
+		var restored = new WorkLaneService();
+		restored.Restore(store.Load());
+		return restored;
+	}
+
 	private WorkLaneService ServiceWithBuildAndTestQueued()
 	{
 		var service = new WorkLaneService();
@@ -75,10 +84,7 @@ public class WorkPersistenceTests(ITestOutputHelper output) : TestWithOutput(out
 		var store = new WorkQueueStore(_path, NullLogger<WorkQueueStore>.Instance);
 		var service = ServiceWithBuildAndTestQueued();
 		service.TryStartNext(out _);
-		store.Save(service.Snapshot());
-
-		var restored = new WorkLaneService();
-		restored.Restore(store.Load());
+		var restored = SaveAndRestore(store, service);
 
 		var items = restored.ItemsFor($"repo:{Repo.ToLowerInvariant()}");
 		items.Should().HaveCount(2);
@@ -94,10 +100,7 @@ public class WorkPersistenceTests(ITestOutputHelper output) : TestWithOutput(out
 		var service = new WorkLaneService();
 		service.Enqueue("A", WorkDescriptor.ForRepository(WorkKind.Build, "o", "o/A"), "a", null, null);
 		service.Enqueue("B", WorkDescriptor.ForRepository(WorkKind.Build, "o", "o/B"), "b", null, null);
-		store.Save(service.Snapshot());
-
-		var restored = new WorkLaneService();
-		restored.Restore(store.Load());
+		var restored = SaveAndRestore(store, service);
 
 		restored.Lanes.Should().HaveCount(2);
 	}
@@ -195,10 +198,7 @@ public class WorkPersistenceTests(ITestOutputHelper output) : TestWithOutput(out
 		first.Should().NotBeNull();
 		second.Should().NotBeNull("a request sharing a dedup key with a RUNNING item is not folded");
 
-		store.Save(service.Snapshot());
-
-		var restored = new WorkLaneService();
-		restored.Restore(store.Load());
+		var restored = SaveAndRestore(store, service);
 
 		var items = restored.ItemsFor($"repo:{Repo.ToLowerInvariant()}");
 		items.Should().HaveCount(2,

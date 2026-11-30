@@ -330,20 +330,21 @@ public partial class RuleEvaluationTests
 
 	// ── TST-04 ──────────────────────────────────────────────────────────
 
-	[Fact]
-	public async Task TST04_ShouldFail_WhenCoverageCollectorOnlyPinnedInDirectoryPackagesPropsWithCpm()
+	private static async Task AssertCoverageSetupRequiredAsync(Dictionary<string, string> files)
 	{
-		var context = CreateContext(new Dictionary<string, string>
-		{
-			["Directory.Packages.props"] = "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"Microsoft.Testing.Extensions.CodeCoverage\" Version=\"18.9.0\" /></ItemGroup></Project>",
-			["MyProject.Test/MyProject.Test.csproj"] = "<Project><ItemGroup><PackageReference Include=\"xunit.v3\" /></ItemGroup></Project>"
-		});
-
-		var result = await GetRule("TST-04").EvaluateAsync(context, CancellationToken.None);
+		var result = await GetRule("TST-04").EvaluateAsync(CreateContext(files), CancellationToken.None).ConfigureAwait(false);
 		result.Passed.Should().BeFalse();
 		result.Advisory.Should().NotBeNull();
 		result.Advisory!.Data["remediation_type"].Should().Be("ensure_code_coverage_setup");
 	}
+
+	[Fact]
+	public Task TST04_ShouldFail_WhenCoverageCollectorOnlyPinnedInDirectoryPackagesPropsWithCpm()
+		=> AssertCoverageSetupRequiredAsync(new Dictionary<string, string>
+		{
+			["Directory.Packages.props"] = "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include=\"Microsoft.Testing.Extensions.CodeCoverage\" Version=\"18.9.0\" /></ItemGroup></Project>",
+			["MyProject.Test/MyProject.Test.csproj"] = "<Project><ItemGroup><PackageReference Include=\"xunit.v3\" /></ItemGroup></Project>"
+		});
 
 	[Fact]
 	public async Task TST04_ShouldPass_WhenCoverageCollectorPinnedAndReferencedWithCpm()
@@ -371,19 +372,12 @@ public partial class RuleEvaluationTests
 	}
 
 	[Fact]
-	public async Task TST04_ShouldFail_WhenCoverageCollectorMissing()
-	{
-		var context = CreateContext(new Dictionary<string, string>
+	public Task TST04_ShouldFail_WhenCoverageCollectorMissing()
+		=> AssertCoverageSetupRequiredAsync(new Dictionary<string, string>
 		{
 			["Directory.Packages.props"] = "<Project><ItemGroup></ItemGroup></Project>",
 			["MyProject.Test/MyProject.Test.csproj"] = "<Project><ItemGroup><PackageReference Include=\"xunit.v3\" Version=\"4.0.0\" /></ItemGroup></Project>"
 		});
-
-		var result = await GetRule("TST-04").EvaluateAsync(context, CancellationToken.None);
-		result.Passed.Should().BeFalse();
-		result.Advisory.Should().NotBeNull();
-		result.Advisory!.Data["remediation_type"].Should().Be("ensure_code_coverage_setup");
-	}
 
 	[Fact]
 	public async Task TST04_ShouldFail_WhenCoverletIsStillPresentAlongsideTheCoverageCollector()

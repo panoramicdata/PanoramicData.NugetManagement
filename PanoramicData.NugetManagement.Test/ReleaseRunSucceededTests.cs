@@ -160,20 +160,6 @@ public class ReleaseRunSucceededTests(ITestOutputHelper output) : TestWithOutput
 	private static RepositoryContext CreateContext(
 		string? latestTag,
 		ReleaseRun? releaseRun,
-		RepoOptions? options = null) => new()
-		{
-			FullName = "test-org/Acme.Widget",
-			Name = "Acme.Widget",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = options ?? new RepoOptions(),
-			FilePaths = ["Acme.Widget/Acme.Widget.csproj"],
-			FileContents = new()
-			{
-				["Acme.Widget/Acme.Widget.csproj"] =
-					"<Project><PropertyGroup><GeneratePackageOnBuild>true</GeneratePackageOnBuild></PropertyGroup></Project>"
-			},
-			LatestTag = latestTag,
-			ReleaseRun = releaseRun
-		};
+		RepoOptions? options = null)
+		=> B3ReleaseTestContext.Create(latestTag, null, options, releaseRun);
 }

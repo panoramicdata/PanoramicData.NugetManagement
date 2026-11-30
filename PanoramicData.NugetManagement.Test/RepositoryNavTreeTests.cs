@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
 
@@ -11,14 +9,9 @@ namespace PanoramicData.NugetManagement.Test;
 /// finding is shown twice. PanoramicData.ECharts publishes four packages and used to appear four
 /// times, each reporting the same findings against the same repository.
 /// </summary>
-public class RepositoryNavTreeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class RepositoryNavTreeTests(ITestOutputHelper output) : B3NavTreeTestBase(output)
 {
 	private const string _eCharts = "panoramicdata/PanoramicData.ECharts";
-
-	private readonly string _cacheDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
 
 	[Fact]
 	public void OneRepositoryShouldAppearOnceHoweverManyPackagesItPublishes()
@@ -108,63 +101,26 @@ public class RepositoryNavTreeTests(ITestOutputHelper output) : TestWithOutput(o
 			.Should().BeNull();
 
 	private List<NavItem> BuildTree(bool single = false)
+		=> BuildNavTree(single ? [MerakiRow()] : [EChartsRow()]);
+
+	private static RepositoryDashboardRow MerakiRow() => new()
 	{
-		var rows = single
-			? new List<RepositoryDashboardRow>
-			{
-				new()
-				{
-					RepositoryFullName = "panoramicdata/Meraki.Api",
-					Organization = "panoramicdata",
-					Packages = [new() { PackageId = "Meraki.Api", LatestVersion = "1.0.0" }]
-				}
-			}
-			:
-			[
-				new()
-				{
-					RepositoryFullName = _eCharts,
-					Organization = "panoramicdata",
-					LatestTag = "1.4.2",
-					Packages =
-					[
-						new() { PackageId = "PanoramicData.ECharts", LatestVersion = "1.4.2" },
-						new() { PackageId = "PanoramicData.ECharts.BindingGenerator", LatestVersion = "1.4.2" },
-						new() { PackageId = "PanoramicData.ECharts.Samples", LatestVersion = "1.4.0" },
-						new() { PackageId = "PanoramicData.ECharts.Sandbox", LatestVersion = "1.4.2" }
-					]
-				}
-			];
+		RepositoryFullName = "panoramicdata/Meraki.Api",
+		Organization = "panoramicdata",
+		Packages = [new() { PackageId = "Meraki.Api", LatestVersion = "1.0.0" }]
+	};
 
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings, null).BuildNavItems();
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
+	private static RepositoryDashboardRow EChartsRow() => new()
 	{
-		try
-		{
-			if (Directory.Exists(_cacheDirectory))
-			{
-				Directory.Delete(_cacheDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
-		GC.SuppressFinalize(this);
-	}
+		RepositoryFullName = _eCharts,
+		Organization = "panoramicdata",
+		LatestTag = "1.4.2",
+		Packages =
+		[
+			new() { PackageId = "PanoramicData.ECharts", LatestVersion = "1.4.2" },
+			new() { PackageId = "PanoramicData.ECharts.BindingGenerator", LatestVersion = "1.4.2" },
+			new() { PackageId = "PanoramicData.ECharts.Samples", LatestVersion = "1.4.0" },
+			new() { PackageId = "PanoramicData.ECharts.Sandbox", LatestVersion = "1.4.2" }
+		]
+	};
 }
