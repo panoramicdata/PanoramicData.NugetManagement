@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Rules;
 using Xunit;
+using static PanoramicData.NugetManagement.Test.B2RuleContexts;
 
 namespace PanoramicData.NugetManagement.Test;
 
@@ -11,25 +12,6 @@ namespace PanoramicData.NugetManagement.Test;
 /// </summary>
 public class FluentAssertionsMigrationRuleTests(ITestOutputHelper output) : TestWithOutput(output)
 {
-	private static RepositoryContext Ctx(params (string Path, string Content)[] files)
-		=> new()
-		{
-			FullName = "panoramicdata/Example",
-			Name = "Example",
-			DefaultBranch = "main",
-			CurrentBranch = "main",
-			Options = new RepoOptions(),
-			FilePaths = [.. files.Select(f => f.Path)],
-			FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-		};
-
-	private static (string, string) Packages(params (string Id, string Version)[] entries)
-		=> ("Directory.Packages.props",
-			"<Project><ItemGroup>"
-			+ string.Concat(entries.Select(p =>
-				$"""<PackageVersion Include="{p.Id}" Version="{p.Version}" />"""))
-			+ "</ItemGroup></Project>");
-
 	private static Task<RuleResult> EvaluateAsync(RepositoryContext context)
 		=> new FluentAssertionsMigrationRule().EvaluateAsync(context, CancellationToken.None);
 

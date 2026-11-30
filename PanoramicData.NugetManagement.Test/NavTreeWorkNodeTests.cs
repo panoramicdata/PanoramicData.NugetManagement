@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
 
@@ -10,14 +8,9 @@ namespace PanoramicData.NugetManagement.Test;
 /// queue used to be a pane of its own below the tree, which was a second place to look for state
 /// the tree already models per repository.
 /// </summary>
-public class NavTreeWorkNodeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class NavTreeWorkNodeTests(ITestOutputHelper output) : B2NavTreeTestBase(output)
 {
 	private const string Repo = "panoramicdata/Athonet.Api";
-
-	private readonly string _cacheDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
 
 	private static WorkItem? EnqueueBuild(WorkLaneService lanes)
 		=> lanes.Enqueue("Build", WorkDescriptor.ForRepository(WorkKind.Build, "panoramicdata", Repo), "build", null, null);
@@ -437,36 +430,6 @@ public class NavTreeWorkNodeTests(ITestOutputHelper output) : TestWithOutput(out
 			}
 		};
 
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings,
-			null, lanes);
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			if (Directory.Exists(_cacheDirectory))
-			{
-				Directory.Delete(_cacheDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
-		GC.SuppressFinalize(this);
+		return CreateProvider(rows, null, lanes);
 	}
 }

@@ -160,18 +160,7 @@ public class NuGetFloorCatalogTests(ITestOutputHelper output) : TestWithOutput(o
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_directory))
-			{
-				Directory.Delete(_directory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		B2GitTestSupport.DeleteTree(_directory);
 		GC.SuppressFinalize(this);
 	}
 }

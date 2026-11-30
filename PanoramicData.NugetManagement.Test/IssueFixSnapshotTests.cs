@@ -27,12 +27,8 @@ public class IssueFixSnapshotTests(ITestOutputHelper output) : TestWithOutput(ou
 
 	public void Dispose()
 	{
+		B2GitTestSupport.DeleteTree(_root);
 		GC.SuppressFinalize(this);
-
-		if (Directory.Exists(_root))
-		{
-			Directory.Delete(_root, recursive: true);
-		}
 	}
 
 	[Fact]

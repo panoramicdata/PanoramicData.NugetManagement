@@ -107,11 +107,15 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 	}
 
 	[Theory]
-	[InlineData("patch")]
-	[InlineData("feature")]
-	[InlineData("latestPatch")]
-	[InlineData("latestFeature")]
-	public async Task VER03_ShouldFail_WhenRollForwardCannotCrossFeatureBands(string rollForward)
+	[InlineData("patch", false)]
+	[InlineData("feature", false)]
+	[InlineData("latestPatch", false)]
+	[InlineData("latestFeature", false)]
+	[InlineData("latestMinor", true)]
+	[InlineData("latestMajor", true)]
+	[InlineData("minor", true)]
+	[InlineData("major", true)]
+	public async Task VER03_ShouldPass_OnlyWhenRollForwardCanCrossFeatureBands(string rollForward, bool expected)
 	{
 		var context = CreateContext(
 			testProject: _xunitV3,
@@ -119,23 +123,7 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 
 		var result = await Rule("VER-03").EvaluateAsync(context, CancellationToken.None);
 
-		result.Passed.Should().BeFalse($"{rollForward} cannot reach an SDK in a higher feature band");
-	}
-
-	[Theory]
-	[InlineData("latestMinor")]
-	[InlineData("latestMajor")]
-	[InlineData("minor")]
-	[InlineData("major")]
-	public async Task VER03_ShouldPass_ForEveryBandCrossingRollForward(string rollForward)
-	{
-		var context = CreateContext(
-			testProject: _xunitV3,
-			globalJson: "{\"sdk\":{\"version\":\"" + Standards.DotNetSdkPinVersion + "\",\"rollForward\":\"" + rollForward + "\"}}");
-
-		var result = await Rule("VER-03").EvaluateAsync(context, CancellationToken.None);
-
-		result.Passed.Should().BeTrue($"{rollForward} can reach any SDK in the major");
+		result.Passed.Should().Be(expected, $"{rollForward} {(expected ? "can" : "cannot")} reach an SDK in a higher feature band");
 	}
 
 	[Fact]
@@ -232,76 +220,73 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 		// End-to-end: the advisory now carries more than one property, and applying it must leave the
 		// rest of the file — and a version already above the floor — exactly as it was.
 		var globalJson = """{"sdk":{"version":"__FLOOR__"},"msbuild-sdks":{"Contoso.Build":"1.2.3"}}""".Replace("__FLOOR__", _aboveFloor);
-		var directory = Path.Combine(Path.GetTempPath(), "ver03-" + Guid.NewGuid().ToString("N"));
-		Directory.CreateDirectory(directory);
+		using var scope = new TempDirectoryScope("ver03-");
+		var directory = scope.Path;
+		File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
+		var result = await Rule("VER-03").EvaluateAsync(
+			CreateContext(testProject: _xunitV3, globalJson: globalJson),
+			CancellationToken.None);
 
-		try
-		{
-			File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
-			var result = await Rule("VER-03").EvaluateAsync(
-				CreateContext(testProject: _xunitV3, globalJson: globalJson),
-				CancellationToken.None);
+		var remediation = new GlobalJsonRemediation();
+		remediation.CanRemediate(result).Should().BeTrue();
+		remediation.Apply(directory, result, [], null);
 
-			var remediation = new GlobalJsonRemediation();
-			remediation.CanRemediate(result).Should().BeTrue();
-			remediation.Apply(directory, result, [], null);
-
-			var updated = File.ReadAllText(Path.Combine(directory, "global.json"));
-			updated.Should().Contain(Standards.SdkRollForward);
-			updated.Should().Contain(_aboveFloor, "a version above the floor must not be moved down");
-			updated.Should().Contain("Contoso.Build", "the rule has no opinion on the rest of the file");
-		}
-		finally
-		{
-			Directory.Delete(directory, recursive: true);
-		}
+		var updated = File.ReadAllText(Path.Combine(directory, "global.json"));
+		updated.Should().Contain(Standards.SdkRollForward);
+		updated.Should().Contain(_aboveFloor, "a version above the floor must not be moved down");
+		updated.Should().Contain("Contoso.Build", "the rule has no opinion on the rest of the file");
 	}
 
 	[Fact]
 	public async Task VER03_Remediation_ShouldStillApplyAfterTheResultIsRoundTrippedThroughTheCache()
 	{
 		const string globalJson = """{"sdk":{"version":"9.0.100","rollForward":"latestMinor"}}""";
-		var directory = Path.Combine(Path.GetTempPath(), "ver03-cache-" + Guid.NewGuid().ToString("N"));
-		Directory.CreateDirectory(directory);
+		using var scope = new TempDirectoryScope("ver03-cache-");
+		var directory = scope.Path;
+		File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
+		var result = await Rule("VER-03").EvaluateAsync(
+			CreateContext(testProject: _xunitV3, globalJson: globalJson),
+			CancellationToken.None);
+		result.Passed.Should().BeFalse("the pin is below the current floor");
 
-		try
+		var cachePath = Path.Combine(directory, "dashboard-cache.json");
+		var writer = new DashboardCacheService(NullLogger<DashboardCacheService>.Instance, cachePath);
+		writer.Update([new()
 		{
-			File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
-			var result = await Rule("VER-03").EvaluateAsync(
-				CreateContext(testProject: _xunitV3, globalJson: globalJson),
-				CancellationToken.None);
-			result.Passed.Should().BeFalse("the pin is below the current floor");
-
-			var cachePath = Path.Combine(directory, "dashboard-cache.json");
-			var writer = new DashboardCacheService(NullLogger<DashboardCacheService>.Instance, cachePath);
-			writer.Update([new()
+			RepositoryFullName = "panoramicdata/Sample",
+			Assessment = new RepoAssessment
 			{
 				RepositoryFullName = "panoramicdata/Sample",
-				Assessment = new RepoAssessment
-				{
-					RepositoryFullName = "panoramicdata/Sample",
-					DefaultBranch = "main",
-					AssessedAtUtc = DateTimeOffset.UtcNow,
-					RuleResults = [result]
-				}
-			}]);
-			writer.NotifyRowUpdated();
+				DefaultBranch = "main",
+				AssessedAtUtc = DateTimeOffset.UtcNow,
+				RuleResults = [result]
+			}
+		}]);
+		writer.NotifyRowUpdated();
 
-			var reloaded = new DashboardCacheService(NullLogger<DashboardCacheService>.Instance, cachePath)
-				.GetCachedRows()!.Single().Assessment!.RuleResults.Single();
+		var reloaded = new DashboardCacheService(NullLogger<DashboardCacheService>.Instance, cachePath)
+			.GetCachedRows()!.Single().Assessment!.RuleResults.Single();
 
-			var remediation = new GlobalJsonRemediation();
-			remediation.CanRemediate(reloaded).Should().BeTrue();
-			var applied = new List<string>();
-			remediation.Apply(directory, reloaded, applied, null);
+		var remediation = new GlobalJsonRemediation();
+		remediation.CanRemediate(reloaded).Should().BeTrue();
+		var applied = new List<string>();
+		remediation.Apply(directory, reloaded, applied, null);
 
-			applied.Should().NotBeEmpty("a fix that applied nothing is not a fix");
-			File.ReadAllText(Path.Combine(directory, "global.json")).Should().Contain(Standards.DotNetSdkPinVersion);
-		}
-		finally
+		applied.Should().NotBeEmpty("a fix that applied nothing is not a fix");
+		File.ReadAllText(Path.Combine(directory, "global.json")).Should().Contain(Standards.DotNetSdkPinVersion);
+	}
+
+	private sealed class TempDirectoryScope : IDisposable
+	{
+		public TempDirectoryScope(string prefix)
 		{
-			Directory.Delete(directory, recursive: true);
+			Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(Path);
 		}
+
+		public string Path { get; }
+
+		public void Dispose() => Directory.Delete(Path, recursive: true);
 	}
 
 	private static Dictionary<string, string> Properties(RuleResult result)

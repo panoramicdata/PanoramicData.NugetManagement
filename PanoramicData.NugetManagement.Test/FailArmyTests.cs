@@ -174,7 +174,7 @@ internal static class FailArmyFixture
 	/// <returns>A deliberately non-conformant RepositoryContext.</returns>
 	public static RepositoryContext CreateContext()
 	{
-		var repoRoot = FindRepoRoot(AppContext.BaseDirectory)
+		var repoRoot = FailArmyWorkingCopy.FindRepositoryRoot(AppContext.BaseDirectory)
 			?? throw new InvalidOperationException(
 				$"Could not find repository root from {AppContext.BaseDirectory}. Expected to find PanoramicData.NugetManagement.slnx in an ancestor directory.");
 
@@ -194,21 +194,5 @@ internal static class FailArmyFixture
 			},
 			// Not on 'main', so the default-branch rule fails like everything else.
 			defaultBranch: "master");
-	}
-
-	private static string? FindRepoRoot(string startDir)
-	{
-		var dir = startDir;
-		while (dir is not null)
-		{
-			if (File.Exists(Path.Combine(dir, "PanoramicData.NugetManagement.slnx")))
-			{
-				return dir;
-			}
-
-			dir = Directory.GetParent(dir)?.FullName;
-		}
-
-		return null;
 	}
 }

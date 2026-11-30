@@ -1,6 +1,4 @@
 ﻿using System.Net;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Octokit;
 using Octokit.Internal;
 using PanoramicData.NugetManagement.Web.Models;
@@ -61,30 +59,12 @@ public sealed class LocalInboxRateLimitTests(ITestOutputHelper output) : TestWit
 		row.OpenIssuesKnown.Should().BeFalse("a stale inbox must not be drawn as a known-good one");
 	}
 
-	private DashboardService CreateDashboardService()
-	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = _root });
-		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
-		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_root, "dashboard-cache.json"));
-
-		return DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
-	}
+	private DashboardService CreateDashboardService() => B2GitTestSupport.CreateDashboardService(_root);
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			Directory.Delete(_root, recursive: true);
-		}
-		catch (IOException)
-		{
-			// A locked temp file is not worth failing the test that produced it.
-		}
-
+		B2GitTestSupport.DeleteTree(_root);
 		GC.SuppressFinalize(this);
 	}
 }
