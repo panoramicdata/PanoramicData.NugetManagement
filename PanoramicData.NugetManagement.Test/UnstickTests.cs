@@ -20,12 +20,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	{
 		if (Directory.Exists(_root))
 		{
-			foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-			{
-				File.SetAttributes(file, FileAttributes.Normal);
-			}
-
-			Directory.Delete(_root, recursive: true);
+			B3ScratchDirectory.Delete(_root);
 		}
 
 		GC.SuppressFinalize(this);
@@ -152,45 +147,23 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 		called.Should().BeFalse();
 	}
 
-	private LocalRepoService CreateService()
+	private LocalRepoService CreateService() => B3GitScratch.CreateService(_root);
+
+	private async Task<(LocalRepoService Service, string Path)> NewRepoAsync()
 	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = _root });
-		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
-		return new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
+		var service = CreateService();
+		return (service, await B3GitScratch.InitRepoAsync(service, TestContext.Current.CancellationToken).ConfigureAwait(false));
 	}
 
-	private async Task<string> InitRepoAsync(LocalRepoService service)
-	{
-		var path = service.GetLocalPath("o/Sample");
-		Directory.CreateDirectory(path);
-
-		foreach (var arguments in new[]
-		{
-			new[] { "init", "-q", "-b", "main" },
-			["config", "user.email", "t@example.com"],
-			["config", "user.name", "Test"],
-			["config", "commit.gpgsign", "false"],
-			["config", "core.autocrlf", "false"]
-		})
-		{
-			await LocalRepoService.RunCommandAsync(path, "git", arguments, TestContext.Current.CancellationToken).ConfigureAwait(true);
-		}
-
-		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "one\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-		await LocalRepoService.RunCommandAsync(path, "git", ["add", "-A"], TestContext.Current.CancellationToken).ConfigureAwait(true);
-		await LocalRepoService.RunCommandAsync(path, "git", ["commit", "-q", "-m", "first"], TestContext.Current.CancellationToken).ConfigureAwait(true);
-
-		return path;
-	}
+	private static Task DirtyTreeAsync(LocalRepoService service)
+		=> B3GitScratch.DirtyTreeAsync(service, TestContext.Current.CancellationToken);
 
 	[Fact]
 	public async Task Stash_SetsEverythingAsideIncludingNewFiles_AndPopBringsItBack()
 	{
-		var service = CreateService();
-		var path = await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "changed\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-		await File.WriteAllTextAsync(Path.Combine(path, "new.txt"), "new\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var (stashed, _) = await service.StashLocalChangesAsync("o/Sample", "test stash", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
@@ -208,11 +181,9 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	[Fact]
 	public async Task Snapshot_RecordsTheChangesInTheStashList_WithoutTouchingTheTree()
 	{
-		var service = CreateService();
-		var path = await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "changed\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-		await File.WriteAllTextAsync(Path.Combine(path, "new.txt"), "new\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var made = await service.SnapshotLocalChangesAsync("o/Sample", "my snapshot", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
@@ -234,8 +205,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	[Fact]
 	public async Task DropSnapshot_RemovesOnlyTheNamedEntry()
 	{
-		var service = CreateService();
-		var path = await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
 		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "changed\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
 		await service.SnapshotLocalChangesAsync("o/Sample", "keep me", TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -250,8 +220,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	[Fact]
 	public async Task Snapshot_OfACleanTree_MakesNothing()
 	{
-		var service = CreateService();
-		await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, _) = await NewRepoAsync().ConfigureAwait(true);
 
 		(await service.SnapshotLocalChangesAsync("o/Sample", "nothing", TestContext.Current.CancellationToken).ConfigureAwait(true)).Should().BeFalse();
 	}
@@ -259,8 +228,7 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	[Fact]
 	public async Task Stash_OnACleanTree_ReportsThereWasNothingToSetAside()
 	{
-		var service = CreateService();
-		await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, _) = await NewRepoAsync().ConfigureAwait(true);
 
 		var (stashed, _) = await service.StashLocalChangesAsync("o/Sample", "nothing", TestContext.Current.CancellationToken).ConfigureAwait(true);
 
@@ -270,11 +238,9 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 	[Fact]
 	public async Task RestoreFile_PutsATrackedFileBack_AndRemovesOneTheCommitDoesNotHave()
 	{
-		var service = CreateService();
-		var path = await InitRepoAsync(service).ConfigureAwait(true);
+		var (service, path) = await NewRepoAsync().ConfigureAwait(true);
 
-		await File.WriteAllTextAsync(Path.Combine(path, "tracked.txt"), "changed\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
-		await File.WriteAllTextAsync(Path.Combine(path, "new.txt"), "new\n", TestContext.Current.CancellationToken).ConfigureAwait(true);
+		await DirtyTreeAsync(service).ConfigureAwait(true);
 
 		var restored = await service.RestoreFileAsync("o/Sample", "tracked.txt", TestContext.Current.CancellationToken).ConfigureAwait(true);
 		var removed = await service.RestoreFileAsync("o/Sample", "new.txt", TestContext.Current.CancellationToken).ConfigureAwait(true);

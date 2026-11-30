@@ -185,14 +185,8 @@ public partial class RuleEvaluationTests
 	[Fact]
 	public async Task PKG05_ShouldFail_WhenBuildLevelUpdatesAvailable()
 	{
-		var context = CreateContext(new Dictionary<string, string>
-		{
-			["Directory.Packages.props"] = "<Project><ItemGroup><PackageVersion Include=\"Example.Package\" Version=\"1.2.3\" /></ItemGroup></Project>"
-		});
-
-		var cache = new NuGetVersionCache(null);
-		cache.Update("Example.Package", "1.2.4", DateTimeOffset.UtcNow.AddDays(-60), DateTimeOffset.UtcNow.AddDays(-60));
-		var rule = new NuGetBuildLevelUpdatesRule(cache, new NuGetFloorCatalog(null), TimeProvider.System);
+		var context = ExampleUpdateContext();
+		var rule = new NuGetBuildLevelUpdatesRule(CacheWithUpdate("1.2.4", 60), new NuGetFloorCatalog(null), TimeProvider.System);
 
 		var result = await rule.EvaluateAsync(context, CancellationToken.None);
 		result.Passed.Should().BeFalse();
@@ -201,19 +195,26 @@ public partial class RuleEvaluationTests
 		result.Advisory!.Data["remediation_type"].Should().Be("update_package_versions");
 	}
 
+	private static RepositoryContext ExampleUpdateContext()
+		=> CreateContext(new Dictionary<string, string>
+		{
+			["Directory.Packages.props"] = "<Project><ItemGroup><PackageVersion Include=\"Example.Package\" Version=\"1.2.3\" /></ItemGroup></Project>"
+		});
+
+	private static NuGetVersionCache CacheWithUpdate(string latestVersion, int daysOld)
+	{
+		var cache = new NuGetVersionCache(null);
+		cache.Update("Example.Package", latestVersion, DateTimeOffset.UtcNow.AddDays(-daysOld), DateTimeOffset.UtcNow.AddDays(-daysOld));
+		return cache;
+	}
+
 	// ── PKG-06 ──────────────────────────────────────────────────────────
 
 	[Fact]
 	public async Task PKG06_ShouldFail_WhenMinorLevelUpdatesAvailable()
 	{
-		var context = CreateContext(new Dictionary<string, string>
-		{
-			["Directory.Packages.props"] = "<Project><ItemGroup><PackageVersion Include=\"Example.Package\" Version=\"1.2.3\" /></ItemGroup></Project>"
-		});
-
-		var cache = new NuGetVersionCache(null);
-		cache.Update("Example.Package", "1.3.0", DateTimeOffset.UtcNow.AddDays(-120), DateTimeOffset.UtcNow.AddDays(-120));
-		var rule = new NuGetMinorLevelUpdatesRule(cache, new NuGetFloorCatalog(null), TimeProvider.System);
+		var context = ExampleUpdateContext();
+		var rule = new NuGetMinorLevelUpdatesRule(CacheWithUpdate("1.3.0", 120), new NuGetFloorCatalog(null), TimeProvider.System);
 
 		var result = await rule.EvaluateAsync(context, CancellationToken.None);
 		result.Passed.Should().BeFalse();
@@ -225,14 +226,8 @@ public partial class RuleEvaluationTests
 	[Fact]
 	public async Task PKG07_ShouldFail_WhenMajorLevelUpdatesAvailable()
 	{
-		var context = CreateContext(new Dictionary<string, string>
-		{
-			["Directory.Packages.props"] = "<Project><ItemGroup><PackageVersion Include=\"Example.Package\" Version=\"1.2.3\" /></ItemGroup></Project>"
-		});
-
-		var cache = new NuGetVersionCache(null);
-		cache.Update("Example.Package", "2.0.0", DateTimeOffset.UtcNow.AddDays(-400), DateTimeOffset.UtcNow.AddDays(-400));
-		var rule = new NuGetMajorLevelUpdatesRule(cache, new NuGetFloorCatalog(null), TimeProvider.System);
+		var context = ExampleUpdateContext();
+		var rule = new NuGetMajorLevelUpdatesRule(CacheWithUpdate("2.0.0", 400), new NuGetFloorCatalog(null), TimeProvider.System);
 
 		var result = await rule.EvaluateAsync(context, CancellationToken.None);
 		result.Passed.Should().BeFalse();

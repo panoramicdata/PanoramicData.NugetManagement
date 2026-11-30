@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
@@ -10,38 +8,17 @@ namespace PanoramicData.NugetManagement.Test;
 /// Tests the per-repository build status: when it is remembered, when it stops being believed, and
 /// the guarantee that it never colours the repository's health.
 /// </summary>
-public class RepositoryBuildStatusTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class RepositoryBuildStatusTests(ITestOutputHelper output) : B3NavTreeTestBase(output)
 {
 	private const string _repo = "panoramicdata/Sample";
-
-	private readonly string _cacheDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			Directory.Delete(_cacheDirectory, recursive: true);
-		}
-		catch (IOException)
-		{
-			// A locked temp file must not fail the test that produced it.
-		}
-
-		GC.SuppressFinalize(this);
-	}
 
 	/// <summary>
 	/// A repository that passes every rule, so its health can only be green — and any colour the
 	/// build state leaks into it would show up as a change from that.
 	/// </summary>
 	private List<NavItem> Tree(RepositoryBuildState? buildState)
-	{
-		var rows = new List<RepositoryDashboardRow>
-		{
+		=> BuildNavTree(
+		[
 			new()
 			{
 				Organization = "panoramicdata",
@@ -50,40 +27,11 @@ public class RepositoryBuildStatusTests(ITestOutputHelper output) : TestWithOutp
 				IsClonedLocally = true,
 				LastBuildState = buildState,
 				LastBuiltAtUtc = buildState is null ? null : DateTimeOffset.UtcNow,
-				Assessment = new RepoAssessment
-				{
-					RepositoryFullName = _repo,
-					DefaultBranch = "main",
-					AssessedAtUtc = DateTimeOffset.UtcNow,
-					RuleResults =
-					[
-						new RuleResult
-						{
-							RuleId = "CI-01",
-							RuleName = "CI workflow exists",
-							Category = AssessmentCategory.CiCd,
-							Severity = AssessmentSeverity.Error,
-							Passed = true,
-							Message = "found"
-						}
-					]
-				}
+				Assessment = AssessmentOf(
+					_repo,
+					ErrorRule("CI-01", "CI workflow exists", AssessmentCategory.CiCd, passed: true, "found"))
 			}
-		};
-
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings, null).BuildNavItems();
-	}
+		]);
 
 	private static NavItem RepositoryNode(List<NavItem> tree)
 		=> tree.Single(item => item.Key == NavTreeDataProvider.RepoKey(_repo));

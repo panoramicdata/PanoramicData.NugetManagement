@@ -16,125 +16,6 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	private static readonly DependencyRef _codeQl =
 		new(DependencyEcosystem.GitHubActions, "github/codeql-action");
 
-	/// <summary>
-	/// A read port answering with a fixed set of open issues, so a test can state "this gap has
-	/// already been raised" without writing anything first.
-	/// </summary>
-	private sealed class FakeReadApi(params GitHubOpenItem[] openItems) : IGitHubIssueApi
-	{
-		public Task<IReadOnlyList<GitHubOpenItem>> GetOpenItemsAsync(
-			string owner, string name, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, cancellationToken);
-			return Task.FromResult<IReadOnlyList<GitHubOpenItem>>(openItems);
-		}
-
-		public Task<IReadOnlyList<GitHubIssueComment>> GetRepositoryCommentsPageAsync(
-			string owner, string name, int pageNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, pageNumber, cancellationToken);
-			return Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
-		}
-
-		public Task<IReadOnlyList<GitHubIssueComment>> GetCommentsForItemAsync(
-			string owner, string name, int issueNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, issueNumber, cancellationToken);
-			return Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
-		}
-
-		public Task<GitHubIssueThread> GetThreadAsync(
-			string owner, string name, int issueNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, issueNumber, cancellationToken);
-			throw new NotSupportedException("This double raises issues; it never reads one.");
-		}
-	}
-
-	/// <summary>A write port that records every call instead of making it.</summary>
-	private sealed class RecordingWriteApi : IGitHubWriteApi
-	{
-		public List<(string Repository, string Title, string Body)> Created { get; } = [];
-
-		public List<(int Number, string Body)> BodyUpdates { get; } = [];
-
-		public List<int> ClosedIssues { get; } = [];
-
-		public Task<int> CreateIssueAsync(
-			string owner, string name, string title, string body,
-			IReadOnlyList<string> labels, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(labels, cancellationToken);
-			lock (Created)
-			{
-				Created.Add(($"{owner}/{name}", title, body));
-				return Task.FromResult(100 + Created.Count);
-			}
-		}
-
-		public Task UpdateIssueBodyAsync(
-			string owner, string name, int number, string body, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, cancellationToken);
-			lock (BodyUpdates)
-			{
-				BodyUpdates.Add((number, body));
-			}
-
-			return Task.CompletedTask;
-		}
-
-		public Task CommentAsync(
-			string owner, string name, int number, string body, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, body, cancellationToken);
-			return Task.CompletedTask;
-		}
-
-		public Task ClosePullRequestAsync(
-			string owner, string name, int number, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, cancellationToken);
-			return Task.CompletedTask;
-		}
-
-		public Task<int> CreatePullRequestAsync(
-			string owner, string name, string head, string baseBranch, string title, string body, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, head, baseBranch, title, body, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task<IReadOnlyList<CheckRunState>> GetCheckRunsAsync(
-			string owner, string name, string sha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, sha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task<AutoMergeResult> EnableAutoMergeAsync(
-			string owner, string name, int number, string expectedHeadSha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, expectedHeadSha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task MergePullRequestAsync(
-			string owner, string name, int number, string expectedHeadSha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, expectedHeadSha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task CloseIssueAsync(
-			string owner, string name, int number, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, cancellationToken);
-			ClosedIssues.Add(number);
-			return Task.CompletedTask;
-		}
-	}
-
 	private static UncoveredDependencySighting Sighting(
 		string repository = "panoramicdata/Athonet.Api",
 		int number = 5)
@@ -176,10 +57,10 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task GapNotYetRaised_CreatesOneIssueCarryingTheMarkerAndTheEvidence()
 	{
-		var write = new RecordingWriteApi();
+		var write = new B3RecordingWriteApi();
 
 		await Service()
-			.ReportAsync(new FakeReadApi(), write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
+			.ReportAsync(new B3FakeReadApi(), write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
 			.ConfigureAwait(true);
 
 		var created = write.Created.Should().ContainSingle().Subject;
@@ -193,8 +74,8 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task GapAlreadyRaised_NewSighting_AppendsItToTheExistingIssue()
 	{
-		var write = new RecordingWriteApi();
-		var read = new FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
+		var write = new B3RecordingWriteApi();
+		var read = new B3FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
 
 		await Service()
 			.ReportAsync(
@@ -215,8 +96,8 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task GapAlreadyRaised_SameSighting_WritesNothingAtAll()
 	{
-		var write = new RecordingWriteApi();
-		var read = new FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
+		var write = new B3RecordingWriteApi();
+		var read = new B3FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
 
 		await Service()
 			.ReportAsync(read, write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
@@ -229,8 +110,8 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task AnUnrelatedOpenIssue_DoesNotCountAsTheGapBeingRaised()
 	{
-		var write = new RecordingWriteApi();
-		var read = new FakeReadApi(ExistingIssue(7, "Something else entirely, with no marker."));
+		var write = new B3RecordingWriteApi();
+		var read = new B3FakeReadApi(ExistingIssue(7, "Something else entirely, with no marker."));
 
 		await Service()
 			.ReportAsync(read, write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
@@ -242,10 +123,10 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task NoSightings_WritesNothing()
 	{
-		var write = new RecordingWriteApi();
+		var write = new B3RecordingWriteApi();
 
 		await Service()
-			.ReportAsync(new FakeReadApi(), write, _codeQl, [], TestContext.Current.CancellationToken)
+			.ReportAsync(new B3FakeReadApi(), write, _codeQl, [], TestContext.Current.CancellationToken)
 			.ConfigureAwait(true);
 
 		write.Created.Should().BeEmpty();
@@ -254,8 +135,8 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	[Fact]
 	public async Task ManyLanesReportingTheSameGapAtOnce_CreateExactlyOneIssue()
 	{
-		var write = new RecordingWriteApi();
-		var read = new FakeReadApi();
+		var write = new B3RecordingWriteApi();
+		var read = new B3FakeReadApi();
 		var service = Service();
 
 		await Task.WhenAll(Enumerable
@@ -284,10 +165,10 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	/// </summary>
 	private static async Task<string> BodyOf(UncoveredDependencySighting sighting)
 	{
-		var write = new RecordingWriteApi();
+		var write = new B3RecordingWriteApi();
 
 		await Service()
-			.ReportAsync(new FakeReadApi(), write, _codeQl, [sighting], TestContext.Current.CancellationToken)
+			.ReportAsync(new B3FakeReadApi(), write, _codeQl, [sighting], TestContext.Current.CancellationToken)
 			.ConfigureAwait(true);
 
 		return write.Created.Single().Body;

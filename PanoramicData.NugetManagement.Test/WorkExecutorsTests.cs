@@ -48,19 +48,14 @@ public class WorkExecutorsTests(ITestOutputHelper output) : TestWithOutput(outpu
 /// executor's own outcome reporting rather than of a fake standing in for it. It costs one real
 /// <c>dotnet build</c> invocation, which fails in well under a second with nothing to restore.
 /// </remarks>
-public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B3ScratchRootTestBase(output, "nugetmgmt-workexec-")
 {
 	private const string Repository = "panoramicdata/does-not-exist";
 
-	private readonly string _root = Directory.CreateTempSubdirectory("nugetmgmt-workexec-").FullName;
-
-	[Fact]
-	public async Task BuildAsync_FailedBuild_StatesFailureRatherThanLeavingItToBeInferred()
+	/// <summary>An empty clone directory, executors over it, and a queued build item for it.</summary>
+	private (WorkExecutors Executors, WorkItem Item) PrepareBuild()
 	{
-		// An empty directory: dotnet build fails immediately ("no project or solution file") without
-		// needing a real clone, which is all this test needs — a build that genuinely fails.
-		var repoDirectory = Path.Combine(_root, "panoramicdata", "does-not-exist");
-		Directory.CreateDirectory(repoDirectory);
+		Directory.CreateDirectory(Path.Combine(Root, "panoramicdata", "does-not-exist"));
 
 		var executors = CreateExecutors(out var cache);
 		cache.SetRows(
@@ -81,6 +76,16 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 			DedupKey = $"build:{Repository}",
 			Step = WorkflowStep.Build
 		};
+
+		return (executors, item);
+	}
+
+	[Fact]
+	public async Task BuildAsync_FailedBuild_StatesFailureRatherThanLeavingItToBeInferred()
+	{
+		// An empty directory: dotnet build fails immediately ("no project or solution file") without
+		// needing a real clone, which is all this test needs — a build that genuinely fails.
+		var (executors, item) = PrepareBuild();
 
 		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
 
@@ -103,28 +108,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 	[Fact]
 	public async Task BuildAsync_CancelledBuild_DoesNotStateFailure()
 	{
-		var repoDirectory = Path.Combine(_root, "panoramicdata", "does-not-exist");
-		Directory.CreateDirectory(repoDirectory);
-
-		var executors = CreateExecutors(out var cache);
-		cache.SetRows(
-		[
-			new RepositoryDashboardRow
-			{
-				RepositoryFullName = Repository,
-				Organization = "panoramicdata",
-				Packages = [new() { PackageId = "Does.Not.Exist", LatestVersion = "1.0.0" }]
-			}
-		]);
-
-		var item = new WorkItem
-		{
-			Id = "1",
-			Title = "Build",
-			Descriptor = WorkDescriptor.ForRepository(WorkKind.Build, "panoramicdata", Repository),
-			DedupKey = $"build:{Repository}",
-			Step = WorkflowStep.Build
-		};
+		var (executors, item) = PrepareBuild();
 
 		// Pre-cancelled rather than cancelled mid-flight: WaitForExitAsync observes it as soon as it is
 		// awaited, which is deterministic — a race to cancel a real dotnet build process mid-run would
@@ -149,28 +133,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 	[Fact]
 	public async Task ExecuteAsync_WritesWhatItSaysToTheItemsOwnTranscript()
 	{
-		var repoDirectory = Path.Combine(_root, "panoramicdata", "does-not-exist");
-		Directory.CreateDirectory(repoDirectory);
-
-		var executors = CreateExecutors(out var cache);
-		cache.SetRows(
-		[
-			new RepositoryDashboardRow
-			{
-				RepositoryFullName = Repository,
-				Organization = "panoramicdata",
-				Packages = [new() { PackageId = "Does.Not.Exist", LatestVersion = "1.0.0" }]
-			}
-		]);
-
-		var item = new WorkItem
-		{
-			Id = "1",
-			Title = "Build",
-			Descriptor = WorkDescriptor.ForRepository(WorkKind.Build, "panoramicdata", Repository),
-			DedupKey = $"build:{Repository}",
-			Step = WorkflowStep.Build
-		};
+		var (executors, item) = PrepareBuild();
 
 		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
 
@@ -199,7 +162,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 	public async Task FixRuleAsync_WhenTheRepositoryIsNotActuallyCloned_WritesNothing()
 	{
 		var executors = CreateExecutors(out var cache);
-		var localPath = Path.Combine(_root, "panoramicdata", "does-not-exist");
+		var localPath = Path.Combine(Root, "panoramicdata", "does-not-exist");
 
 		cache.SetRows([UnclonedRow(localPath)]);
 
@@ -266,12 +229,12 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 
 	private WorkExecutors CreateExecutors(out DashboardCacheService cache)
 	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = _root });
+		var appSettings = Options.Create(new AppSettings { LocalReposRoot = Root });
 		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
 		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
 		cache = new DashboardCacheService(
 			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_root, "dashboard-cache.json"));
+			Path.Combine(Root, "dashboard-cache.json"));
 
 		var dashboard = DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
 
@@ -291,22 +254,6 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 			new OllamaGate(() => 1),
 			new AiPlaybookRegistry());
 	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			Directory.Delete(_root, recursive: true);
-		}
-		catch (IOException)
-		{
-			// A locked temp file (e.g. an obj/ lock left by the failed build) is not worth failing the
-			// test that produced it.
-		}
-
-		GC.SuppressFinalize(this);
-	}
 }
 
 /// <summary>
@@ -322,14 +269,12 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : T
 /// report was evaluated against the stale previous assessment. This is the same "stopping is not
 /// failing" rule the build, test, sync and publish executors already obey.
 /// </remarks>
-public sealed class DashboardServiceCancellationTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public sealed class DashboardServiceCancellationTests(ITestOutputHelper output) : B3ScratchRootTestBase(output, "nugetmgmt-assess-cancel-")
 {
-	private readonly string _root = Directory.CreateTempSubdirectory("nugetmgmt-assess-cancel-").FullName;
-
 	[Fact]
 	public async Task AssessLocalRepositoryAsync_Cancelled_ThrowsRatherThanRecordingAnError()
 	{
-		var repositoryDirectory = Path.Combine(_root, "panoramicdata", "does-not-exist");
+		var repositoryDirectory = Path.Combine(Root, "panoramicdata", "does-not-exist");
 		Directory.CreateDirectory(repositoryDirectory);
 
 		var row = new RepositoryDashboardRow
@@ -364,28 +309,13 @@ public sealed class DashboardServiceCancellationTests(ITestOutputHelper output) 
 
 	private DashboardService CreateDashboardService()
 	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = _root });
+		var appSettings = Options.Create(new AppSettings { LocalReposRoot = Root });
 		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
 		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
 		var cache = new DashboardCacheService(
 			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_root, "dashboard-cache.json"));
+			Path.Combine(Root, "dashboard-cache.json"));
 
 		return DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			Directory.Delete(_root, recursive: true);
-		}
-		catch (IOException)
-		{
-			// A locked temp file is not worth failing the test that produced it.
-		}
-
-		GC.SuppressFinalize(this);
 	}
 }

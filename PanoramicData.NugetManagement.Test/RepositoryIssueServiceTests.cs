@@ -1,3 +1,4 @@
+using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 
 namespace PanoramicData.NugetManagement.Test;
@@ -8,6 +9,10 @@ namespace PanoramicData.NugetManagement.Test;
 public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOutput(output)
 {
 	private static readonly DateTimeOffset Now = new(2026, 8, 30, 12, 0, 0, TimeSpan.Zero);
+
+	private static Task<IReadOnlyList<RepositoryIssue>> OpenAsync(FakeApi api)
+		=> new RepositoryIssueService(api).GetOpenIssuesAsync(
+			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
 
 	private static GitHubOpenItem Item(int number, bool isPullRequest = false)
 		=> new(
@@ -81,10 +86,8 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 			{
 				[1] = [Comment(1, TimeSpan.FromDays(1), maintainer: true)]
 			});
-		var service = new RepositoryIssueService(api);
 
-		var result = await service.GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		api.ItemsFetchedIndividually.Should().Equal(1);
 		result.Single().LastMaintainerReplyUtc.Should().Be(Now - TimeSpan.FromDays(1));
@@ -94,10 +97,8 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 	public async Task OpenIssuesAndPullRequestsBothAppearWithTheirKind()
 	{
 		var api = new FakeApi([Item(1), Item(2, isPullRequest: true)], [[]]);
-		var service = new RepositoryIssueService(api);
 
-		var result = await service.GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		result.Should().HaveCount(2);
 		result.Single(i => i.Number == 1).IsPullRequest.Should().BeFalse();
@@ -114,8 +115,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 				Comment(1, TimeSpan.FromDays(9), maintainer: true)
 			]]);
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		result.Single().LastMaintainerReplyUtc.Should().Be(Now - TimeSpan.FromDays(2));
 	}
@@ -130,8 +130,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 				Comment(1, TimeSpan.FromDays(60), maintainer: true)
 			]]);
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		result.Single().LastMaintainerReplyUtc.Should().Be(Now - TimeSpan.FromDays(60));
 	}
@@ -146,8 +145,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 				[Comment(1, TimeSpan.FromDays(50), maintainer: true)]
 			]);
 
-		await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		await OpenAsync(api);
 
 		api.PagesRequested.Should().Be(1, "every open item was resolved by the first page");
 	}
@@ -169,8 +167,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 				[1] = [Comment(1, TimeSpan.FromDays(3), maintainer: true)]
 			});
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		api.PagesRequested.Should().Be(RepositoryIssueService.MaxSweepPages);
 		api.ItemsFetchedIndividually.Should().Equal(1);
@@ -182,8 +179,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 	{
 		var api = new FakeApi([Item(1)], [[Comment(1, TimeSpan.FromDays(2), maintainer: false)]]);
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		result.Single().LastMaintainerReplyUtc.Should().BeNull();
 	}
@@ -193,8 +189,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 	{
 		var api = new FakeApi([Item(1)], [[]]);
 
-		await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		await OpenAsync(api);
 
 		api.PagesRequested.Should().Be(1, "a short page means the comments ran out");
 	}
@@ -204,8 +199,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 	{
 		var api = new FakeApi([Item(1)], [[Comment(99, TimeSpan.FromDays(1), maintainer: true)]]);
 
-		await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		await OpenAsync(api);
 
 		api.PagesRequested.Should().Be(1, "a page shorter than the page size is the last page");
 		api.ItemsFetchedIndividually.Should().BeEmpty();
@@ -218,8 +212,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 		// now seen every comment the repository has.
 		var api = new FakeApi([Item(1)], [[]]);
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		api.ItemsFetchedIndividually.Should().BeEmpty(
 			"the sweep read every comment in the repository and none was a maintainer reply to this "
@@ -235,8 +228,7 @@ public class RepositoryIssueServiceTests(ITestOutputHelper output) : TestWithOut
 			[Item(1)],
 			[[Comment(99, TimeSpan.FromDays(1), maintainer: true)]]);
 
-		var result = await new RepositoryIssueService(api).GetOpenIssuesAsync(
-			"panoramicdata", "Sample", TestContext.Current.CancellationToken);
+		var result = await OpenAsync(api);
 
 		result.Single().LastMaintainerReplyUtc.Should().BeNull();
 		api.ItemsFetchedIndividually.Should().BeEmpty(

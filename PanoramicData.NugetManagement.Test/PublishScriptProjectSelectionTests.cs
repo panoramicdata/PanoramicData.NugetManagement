@@ -16,12 +16,7 @@ public class PublishScriptProjectSelectionTests : TestWithOutput, IDisposable
 
 	public void Dispose()
 	{
-		foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-		{
-			File.SetAttributes(file, FileAttributes.Normal);
-		}
-
-		Directory.Delete(_root, recursive: true);
+		B3ScratchDirectory.Delete(_root);
 		GC.SuppressFinalize(this);
 	}
 

@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
@@ -9,14 +7,9 @@ namespace PanoramicData.NugetManagement.Test;
 /// <summary>
 /// Tests the repository-level Issues branch of the navigation tree.
 /// </summary>
-public class RepositoryIssueNavNodeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class RepositoryIssueNavNodeTests(ITestOutputHelper output) : B3NavTreeTestBase(output)
 {
 	private const string Repo = "panoramicdata/Sample";
-
-	private readonly string _cacheDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
 
 	private static RepositoryIssue Aged(int number, int daysSinceReply, bool isPullRequest = false)
 		=> new()
@@ -35,53 +28,23 @@ public class RepositoryIssueNavNodeTests(ITestOutputHelper output) : TestWithOut
 	/// items. The assessment holds one failing rule so that a category node exists to sort against.
 	/// </summary>
 	private List<NavItem> Tree(params RepositoryIssue[] issues)
-	{
-		var rows = new List<RepositoryDashboardRow>
-		{
+		=> BuildNavTree(
+		[
 			new()
 			{
 				Organization = "panoramicdata",
 				RepositoryFullName = Repo,
 				Packages = [new() { PackageId = "Sample" }],
 				OpenIssues = [.. issues],
-				Assessment = new RepoAssessment
-				{
-					RepositoryFullName = Repo,
-					DefaultBranch = "main",
-					AssessedAtUtc = DateTimeOffset.UtcNow,
-					RuleResults =
-					[
-						new RuleResult
-						{
-							RuleId = "PKG-01",
-							RuleName = "Package id set",
-							Category = AssessmentCategory.ProjectMetadata,
-							Severity = AssessmentSeverity.Error,
-							Passed = false,
-							Message = "missing"
-						}
-					]
-				},
+				Assessment = AssessmentOf(
+					Repo,
+					ErrorRule("PKG-01", "Package id set", AssessmentCategory.ProjectMetadata, passed: false, "missing")),
 				CategorySummaries = new Dictionary<AssessmentCategory, CategorySummary>
 				{
 					[AssessmentCategory.ProjectMetadata] = new()
 				}
 			}
-		};
-
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings, null).BuildNavItems();
-	}
+		]);
 
 	/// <summary>
 	/// Builds the whole navigation tree over a single repository with no <c>OpenIssues</c>, varying
@@ -91,9 +54,8 @@ public class RepositoryIssueNavNodeTests(ITestOutputHelper output) : TestWithOut
 	/// <param name="assessed">Whether the row carries an assessment.</param>
 	/// <param name="inboxRead">Whether the inbox was successfully read.</param>
 	private List<NavItem> TreeWithNoOpenIssues(bool assessed, bool inboxRead)
-	{
-		var rows = new List<RepositoryDashboardRow>
-		{
+		=> BuildNavTree(
+		[
 			new()
 			{
 				Organization = "panoramicdata",
@@ -101,49 +63,9 @@ public class RepositoryIssueNavNodeTests(ITestOutputHelper output) : TestWithOut
 				Packages = [new() { PackageId = "Sample" }],
 				OpenIssues = [],
 				OpenIssuesKnown = inboxRead,
-				Assessment = assessed
-					? new RepoAssessment
-					{
-						RepositoryFullName = Repo,
-						DefaultBranch = "main",
-						AssessedAtUtc = DateTimeOffset.UtcNow,
-						RuleResults = []
-					}
-					: null
+				Assessment = assessed ? AssessmentOf(Repo) : null
 			}
-		};
-
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings, null).BuildNavItems();
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			if (Directory.Exists(_cacheDirectory))
-			{
-				Directory.Delete(_cacheDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
-		GC.SuppressFinalize(this);
-	}
+		]);
 
 	[Fact]
 	public void TheIssuesNodeCountsBothKindsIncludingHealthyOnes()

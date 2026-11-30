@@ -1,6 +1,7 @@
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Services;
+using static PanoramicData.NugetManagement.Test.B3TriageTestData;
 
 namespace PanoramicData.NugetManagement.Test;
 
@@ -10,19 +11,6 @@ namespace PanoramicData.NugetManagement.Test;
 /// </summary>
 public class TriageRestampTests(ITestOutputHelper output) : TestWithOutput(output)
 {
-	private static RepositoryIssue Item(int number, bool isPullRequest = true) => new()
-	{
-		Number = number,
-		Title = $"Item {number}",
-		IsPullRequest = isPullRequest,
-		HtmlUrl = $"https://github.com/panoramicdata/Athonet.Api/pull/{number}",
-		AuthorLogin = "dependabot[bot]",
-		CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
-	};
-
-	private static DependabotTriage Verdict(RepositoryIssue issue, DependabotVerdict outcome)
-		=> new(issue, null, outcome, $"reason for {issue.Number}", null);
-
 	[Fact]
 	public void Restamp_RecordsEachVerdictAndItsReason()
 	{
