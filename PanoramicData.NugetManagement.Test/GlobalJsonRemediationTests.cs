@@ -222,10 +222,7 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 		var globalJson = """{"sdk":{"version":"__FLOOR__"},"msbuild-sdks":{"Contoso.Build":"1.2.3"}}""".Replace("__FLOOR__", _aboveFloor);
 		using var scope = new TempDirectoryScope("ver03-");
 		var directory = scope.Path;
-		File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
-		var result = await Rule("VER-03").EvaluateAsync(
-			CreateContext(testProject: _xunitV3, globalJson: globalJson),
-			CancellationToken.None);
+		var result = await WriteAndEvaluateAsync(directory, globalJson);
 
 		var remediation = new GlobalJsonRemediation();
 		remediation.CanRemediate(result).Should().BeTrue();
@@ -243,10 +240,7 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 		const string globalJson = """{"sdk":{"version":"9.0.100","rollForward":"latestMinor"}}""";
 		using var scope = new TempDirectoryScope("ver03-cache-");
 		var directory = scope.Path;
-		File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
-		var result = await Rule("VER-03").EvaluateAsync(
-			CreateContext(testProject: _xunitV3, globalJson: globalJson),
-			CancellationToken.None);
+		var result = await WriteAndEvaluateAsync(directory, globalJson);
 		result.Passed.Should().BeFalse("the pin is below the current floor");
 
 		var cachePath = Path.Combine(directory, "dashboard-cache.json");
@@ -287,6 +281,15 @@ public class GlobalJsonRemediationTests(ITestOutputHelper output) : TestWithOutp
 		public string Path { get; }
 
 		public void Dispose() => Directory.Delete(Path, recursive: true);
+	}
+
+	private static async Task<RuleResult> WriteAndEvaluateAsync(string directory, string globalJson)
+	{
+		File.WriteAllText(Path.Combine(directory, "global.json"), globalJson);
+
+		return await Rule("VER-03").EvaluateAsync(
+			CreateContext(testProject: _xunitV3, globalJson: globalJson),
+			CancellationToken.None).ConfigureAwait(true);
 	}
 
 	private static Dictionary<string, string> Properties(RuleResult result)

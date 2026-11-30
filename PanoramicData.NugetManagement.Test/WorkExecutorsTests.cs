@@ -229,14 +229,8 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B
 
 	private WorkExecutors CreateExecutors(out DashboardCacheService cache)
 	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = Root });
-		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
-		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
-		cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(Root, "dashboard-cache.json"));
-
-		var dashboard = DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
+		var (runtimeSettings, localRepo, coreCache, dashboard) = WorkExecutorsTestParts.Create(Root);
+		cache = coreCache;
 
 		var lanes = new WorkLaneService();
 		return new WorkExecutors(
@@ -307,15 +301,25 @@ public sealed class DashboardServiceCancellationTests(ITestOutputHelper output) 
 		row.StatusMessage.Should().Be("3 issue(s) found (local).");
 	}
 
-	private DashboardService CreateDashboardService()
+	private DashboardService CreateDashboardService() => WorkExecutorsTestParts.Create(Root).Dashboard;
+}
+
+/// <summary>The settings, clone service, cache and dashboard that executor and assessment tests build over a scratch root.</summary>
+internal static class WorkExecutorsTestParts
+{
+	public static (
+		RuntimeSettingsService Runtime,
+		LocalRepoService LocalRepo,
+		DashboardCacheService Cache,
+		DashboardService Dashboard) Create(string root)
 	{
-		var appSettings = Options.Create(new AppSettings { LocalReposRoot = Root });
+		var appSettings = Options.Create(new AppSettings { LocalReposRoot = root });
 		var runtimeSettings = new RuntimeSettingsService(appSettings, NullLogger<RuntimeSettingsService>.Instance);
 		var localRepo = new LocalRepoService(runtimeSettings, NullLogger<LocalRepoService>.Instance);
 		var cache = new DashboardCacheService(
 			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(Root, "dashboard-cache.json"));
+			Path.Combine(root, "dashboard-cache.json"));
 
-		return DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache);
+		return (runtimeSettings, localRepo, cache, DashboardTestFactory.Create(appSettings, runtimeSettings, localRepo, cache));
 	}
 }
