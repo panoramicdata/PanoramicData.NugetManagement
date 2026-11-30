@@ -19,6 +19,10 @@ namespace PanoramicData.NugetManagement.Test;
 [Collection(ActionVersionCatalogCollection.Name)]
 public class DependabotTeachesActionFloorTests(ITestOutputHelper output) : TestWithOutput(output)
 {
+	private const string _repository = "panoramicdata/Athonet.Api";
+
+	private static readonly DateTimeOffset _raised = new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+
 	[Fact]
 	public void RaisesTheFloor_WhenAnActionBumpProposesMoreThanWeHaveSeen()
 	{
@@ -186,47 +190,22 @@ public class DependabotTeachesActionFloorTests(ITestOutputHelper output) : TestW
 			.Should().ContainSingle().Subject;
 
 	private static RepositoryIssue PullRequest(int number, string title, string author = "dependabot[bot]")
-		=> new()
-		{
-			Number = number,
-			Title = title,
-			IsPullRequest = true,
-			HtmlUrl = $"https://github.com/panoramicdata/Athonet.Api/pull/{number}",
-			AuthorLogin = author,
-			CreatedAtUtc = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero)
-		};
+		=> B1RuleFixtures.PullRequest(_repository, number, title, _raised, author);
 
 	private static RepositoryIssue Grouped(int number, params (string Action, string From, string To)[] bumps)
-		=> new()
-		{
-			Number = number,
-			Title = $"Bump the github-actions group with {bumps.Length} updates",
-			IsPullRequest = true,
-			HtmlUrl = $"https://github.com/panoramicdata/Athonet.Api/pull/{number}",
-			AuthorLogin = "dependabot[bot]",
-			CreatedAtUtc = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero),
-			Body = string.Join(
-				"\n",
-				bumps.Select(b =>
-					$"Updated [{b.Action}](https://github.com/{b.Action}) from {b.From} to {b.To}."))
-		};
+		=> B1RuleFixtures.PullRequest(
+			_repository,
+			number,
+			$"Bump the github-actions group with {bumps.Length} updates",
+			_raised,
+			body: B1RuleFixtures.BumpBody(bumps));
 
-	private static RepositoryContext Ctx(params (string Path, string Content)[] files) => new()
-	{
-		FullName = "panoramicdata/Athonet.Api",
-		Name = "Athonet.Api",
-		DefaultBranch = "main",
-		CurrentBranch = "main",
-		Options = new RepoOptions(),
-		FilePaths = [.. files.Select(f => f.Path)],
-		FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-	};
+	private static RepositoryContext Ctx(params (string Path, string Content)[] files)
+		=> B1RuleFixtures.Context(_repository, files);
 
 	private static (string, string) Workflow(params string[] uses)
-		=> (".github/workflows/ci.yml",
-			"jobs:\n  build:\n    steps:\n" + string.Concat(uses.Select(u => $"    - uses: {u}\n")));
+		=> B1RuleFixtures.Workflow(".github/workflows/ci.yml", uses);
 
 	private static (string, string) Packages(string packageId, string version)
-		=> ("Directory.Packages.props",
-			$"""<Project><ItemGroup><PackageVersion Include="{packageId}" Version="{version}" /></ItemGroup></Project>""");
+		=> B1RuleFixtures.PackageVersions("Directory.Packages.props", (packageId, version));
 }

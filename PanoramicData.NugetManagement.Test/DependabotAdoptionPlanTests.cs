@@ -16,40 +16,25 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 
 	private static readonly DateTimeOffset _raised = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-	private static RepositoryIssue PullRequest(string body) => new()
-	{
-		Number = 6,
-		Title = "Bump the group",
-		IsPullRequest = true,
-		HtmlUrl = "https://github.com/panoramicdata/Highlight.Api/pull/6",
-		AuthorLogin = "dependabot[bot]",
-		CreatedAtUtc = _raised,
-		Body = body
-	};
+	private static RepositoryIssue PullRequest(string body)
+		=> B1RuleFixtures.PullRequest(
+			"panoramicdata/Highlight.Api",
+			6,
+			"Bump the group",
+			_raised,
+			body: body);
 
 	private static string Moved(string name, string from, string to)
 		=> $"Updated [{name}](https://github.com/example/{name}) from {from} to {to}.";
 
-	private static RepositoryContext Ctx(params (string Path, string Content)[] files) => new()
-	{
-		FullName = "panoramicdata/Highlight.Api",
-		Name = "Highlight.Api",
-		DefaultBranch = "main",
-		CurrentBranch = "main",
-		Options = new RepoOptions(),
-		FilePaths = [.. files.Select(f => f.Path)],
-		FileContents = files.ToDictionary(f => f.Path, f => f.Content, StringComparer.OrdinalIgnoreCase)
-	};
+	private static RepositoryContext Ctx(params (string Path, string Content)[] files)
+		=> B1RuleFixtures.Context("panoramicdata/Highlight.Api", files);
 
 	private static (string, string) Packages(params (string Id, string Version)[] entries)
-		=> (_packagesProps,
-			"<Project><ItemGroup>"
-				+ string.Concat(entries.Select(p =>
-					$"""<PackageVersion Include="{p.Id}" Version="{p.Version}" />"""))
-				+ "</ItemGroup></Project>");
+		=> B1RuleFixtures.PackageVersions(_packagesProps, entries);
 
 	private static (string, string) Workflow(params string[] uses)
-		=> (_ciPath, "jobs:\n  build:\n    steps:\n" + string.Concat(uses.Select(u => $"    - uses: {u}\n")));
+		=> B1RuleFixtures.Workflow(_ciPath, uses);
 
 	/// <summary>
 	/// Triage as of a given age for the pull request, over the real package and action rules — which
@@ -61,12 +46,16 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 				new FakeTimeProvider(issue.CreatedAtUtc + age))
 			.Triage([issue], context, [], _ => true)[0];
 
+	/// <summary>Triage of a coverlet.collector bump that the repository still has to make, at a given age.</summary>
+	private static DependabotTriage JudgeCoverlet(TimeSpan age)
+		=> JudgeAt(
+			PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
+			Ctx(Packages(("coverlet.collector", "8.0.1"))),
+			age);
+
 	[Fact]
 	public void PastTheThreshold_IsAdoptable()
-		=> JudgeAt(
-				PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
-				Ctx(Packages(("coverlet.collector", "8.0.1"))),
-				DependabotTriageService.AdoptAfter + TimeSpan.FromDays(1))
+		=> JudgeCoverlet(DependabotTriageService.AdoptAfter + TimeSpan.FromDays(1))
 			.Verdict.Should().Be(
 				DependabotVerdict.Adoptable,
 				"nothing is failing for it, but it has been open long enough that no grace period is "
@@ -74,10 +63,7 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 
 	[Fact]
 	public void OneDayShortOfTheThreshold_IsNotAdoptable()
-		=> JudgeAt(
-				PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
-				Ctx(Packages(("coverlet.collector", "8.0.1"))),
-				DependabotTriageService.AdoptAfter - TimeSpan.FromDays(1))
+		=> JudgeCoverlet(DependabotTriageService.AdoptAfter - TimeSpan.FromDays(1))
 			.Verdict.Should().Be(
 				DependabotVerdict.ValidUncovered,
 				"inside the threshold the grace periods are still doing their job, and adoption must not "
@@ -85,10 +71,7 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 
 	[Fact]
 	public void ExactlyAtTheThreshold_IsAdoptable()
-		=> JudgeAt(
-				PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
-				Ctx(Packages(("coverlet.collector", "8.0.1"))),
-				DependabotTriageService.AdoptAfter)
+		=> JudgeCoverlet(DependabotTriageService.AdoptAfter)
 			.Verdict.Should().Be(
 				DependabotVerdict.Adoptable,
 				"the threshold is inclusive, so a pull request exactly that old is acted on rather than "
@@ -97,10 +80,7 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 	[Fact]
 	public void Adoptable_PlansThePackageRewrite()
 	{
-		var plan = JudgeAt(
-			PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
-			Ctx(Packages(("coverlet.collector", "8.0.1"))),
-			DependabotTriageService.AdoptAfter + TimeSpan.FromDays(1)).Adoption;
+		var plan = JudgeCoverlet(DependabotTriageService.AdoptAfter + TimeSpan.FromDays(1)).Adoption;
 
 		plan.Should().NotBeNull();
 		plan!.PackageUpdates.Should().BeEquivalentTo(
@@ -265,9 +245,6 @@ public class DependabotAdoptionPlanTests(ITestOutputHelper output) : TestWithOut
 
 	[Fact]
 	public void NotAdoptable_CarriesNoPlan()
-		=> JudgeAt(
-				PullRequest(Moved("coverlet.collector", "8.0.1", "10.0.0")),
-				Ctx(Packages(("coverlet.collector", "8.0.1"))),
-				DependabotTriageService.AdoptAfter - TimeSpan.FromDays(1))
+		=> JudgeCoverlet(DependabotTriageService.AdoptAfter - TimeSpan.FromDays(1))
 			.Adoption.Should().BeNull("only an adoptable verdict carries what to write");
 }

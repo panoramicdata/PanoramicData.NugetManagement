@@ -13,7 +13,7 @@ public class DependabotTriageRunnerTests(ITestOutputHelper output) : TestWithOut
 	private const string _repository = "panoramicdata/Athonet.Api";
 
 	/// <summary>A write port that records every call, in order, instead of making it.</summary>
-	private sealed class RecordingWriteApi : IGitHubWriteApi
+	private sealed class RecordingWriteApi : B1IssueWriteApi
 	{
 		public List<string> Calls { get; } = [];
 
@@ -25,77 +25,44 @@ public class DependabotTriageRunnerTests(ITestOutputHelper output) : TestWithOut
 
 		public List<(string Title, string Body)> Created { get; } = [];
 
-		public Task<int> CreateIssueAsync(
+		public override Task<int> CreateIssueAsync(
 			string owner, string name, string title, string body,
 			IReadOnlyList<string> labels, CancellationToken cancellationToken)
 		{
-			FakeArguments.Accept(labels, cancellationToken);
 			Calls.Add($"create:{owner}/{name}");
 			Created.Add((title, body));
-			return Task.FromResult(1);
+			return base.CreateIssueAsync(owner, name, title, body, labels, cancellationToken);
 		}
 
-		public Task UpdateIssueBodyAsync(
+		public override Task UpdateIssueBodyAsync(
 			string owner, string name, int number, string body, CancellationToken cancellationToken)
 		{
-			FakeArguments.Accept(owner, name, body, cancellationToken);
 			Calls.Add($"update:{number}");
-			return Task.CompletedTask;
+			return base.UpdateIssueBodyAsync(owner, name, number, body, cancellationToken);
 		}
 
-		public Task CommentAsync(
+		public override Task CommentAsync(
 			string owner, string name, int number, string body, CancellationToken cancellationToken)
 		{
-			FakeArguments.Accept(owner, name, cancellationToken);
 			Calls.Add($"comment:{number}");
 			Comments.Add((number, body));
-			return Task.CompletedTask;
+			return base.CommentAsync(owner, name, number, body, cancellationToken);
 		}
 
-		public Task ClosePullRequestAsync(
+		public override Task ClosePullRequestAsync(
 			string owner, string name, int number, CancellationToken cancellationToken)
 		{
-			FakeArguments.Accept(owner, name, cancellationToken);
 			Calls.Add($"close:{number}");
 			Closed.Add(number);
-			return Task.CompletedTask;
+			return base.ClosePullRequestAsync(owner, name, number, cancellationToken);
 		}
 
-		public Task<int> CreatePullRequestAsync(
-			string owner, string name, string head, string baseBranch, string title, string body, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, head, baseBranch, title, body, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task<IReadOnlyList<CheckRunState>> GetCheckRunsAsync(
-			string owner, string name, string sha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, sha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task<AutoMergeResult> EnableAutoMergeAsync(
-			string owner, string name, int number, string expectedHeadSha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, expectedHeadSha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task MergePullRequestAsync(
-			string owner, string name, int number, string expectedHeadSha, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, number, expectedHeadSha, cancellationToken);
-			throw new NotSupportedException();
-		}
-
-		public Task CloseIssueAsync(
+		public override Task CloseIssueAsync(
 			string owner, string name, int number, CancellationToken cancellationToken)
 		{
-			FakeArguments.Accept(owner, name, cancellationToken);
 			Calls.Add($"close-issue:{number}");
 			ClosedIssues.Add(number);
-			return Task.CompletedTask;
+			return base.CloseIssueAsync(owner, name, number, cancellationToken);
 		}
 	}
 
@@ -107,9 +74,9 @@ public class DependabotTriageRunnerTests(ITestOutputHelper output) : TestWithOut
 	/// gap issue is standing for some dependency, in which case one carrying that dependency's marker
 	/// is returned — which is what retraction has to find.
 	/// </summary>
-	private sealed class NoOpenIssues(string? gapIssueFor = null) : IGitHubIssueApi
+	private sealed class NoOpenIssues(string? gapIssueFor = null) : B1EmptyIssueApi
 	{
-		public Task<IReadOnlyList<GitHubOpenItem>> GetOpenItemsAsync(
+		public override Task<IReadOnlyList<GitHubOpenItem>> GetOpenItemsAsync(
 			string owner, string name, CancellationToken cancellationToken)
 		{
 			FakeArguments.Accept(owner, name, cancellationToken);
@@ -126,29 +93,6 @@ public class DependabotTriageRunnerTests(ITestOutputHelper output) : TestWithOut
 							UncoveredDependencyIssueService.MarkerFor(
 								new DependencyRef(DependencyEcosystem.GitHubActions, gapIssueFor)))
 					]);
-		}
-
-		public Task<IReadOnlyList<GitHubIssueComment>> GetRepositoryCommentsPageAsync(
-			string owner, string name, int pageNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, pageNumber, cancellationToken);
-			return Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
-		}
-
-		public Task<IReadOnlyList<GitHubIssueComment>> GetCommentsForItemAsync(
-			string owner, string name, int issueNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, issueNumber, cancellationToken);
-			return Task.FromResult<IReadOnlyList<GitHubIssueComment>>([]);
-		}
-
-		public Task<GitHubIssueThread> GetThreadAsync(
-			string owner, string name, int issueNumber, CancellationToken cancellationToken)
-		{
-			FakeArguments.Accept(owner, name, issueNumber, cancellationToken);
-			throw new NotSupportedException(
-				"Dependabot triage reads titles and bodies it already has; threads belong to the "
-					+ "analysis of human-raised issues, which is a different pass.");
 		}
 	}
 

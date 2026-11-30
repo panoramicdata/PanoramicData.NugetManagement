@@ -22,40 +22,55 @@ public class CodacyTrackingTests(ITestOutputHelper output) : TestWithOutput(outp
 {
 	private static readonly DateTimeOffset _now = new(2026, 9, 3, 10, 41, 42, TimeSpan.Zero);
 
+	/// <summary>
+	/// Resolves a repository's tracking state against stubbed Codacy answers, recording every key the
+	/// listing was retried for.
+	/// </summary>
+	/// <param name="isAdded">Whether the repository endpoint finds the repository.</param>
+	/// <param name="retryFinds">Whether a retried listing finds something.</param>
+	private sealed class TrackingProbe(bool isAdded, bool retryFinds)
+	{
+		public List<string> Retried { get; } = [];
+
+		public Task<CodacyTrackingState> ResolveAsync(CodacyRetryWindow window, string key, DateTimeOffset now)
+			=> CodacyTracking.ResolveAsync(
+				isAddedAsync: _ => Task.FromResult(isAdded),
+				retryListingAsync: _ =>
+				{
+					Retried.Add(key);
+
+					return Task.FromResult(retryFinds);
+				},
+				window: window,
+				key: key,
+				now: now,
+				cancellationToken: TestContext.Current.CancellationToken);
+	}
+
+	private static CodacyRetryWindow HourWindow() => new(TimeSpan.FromHours(1));
+
 	[Fact]
 	public async Task ShouldReportNotAdded_WhenTheRepositoryEndpointAlsoAnswers404()
 	{
 		// The one case that establishes absence: Codacy holds nothing under this exact name.
-		var retried = false;
+		var probe = new TrackingProbe(isAdded: false, retryFinds: true);
 
-		var state = await CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(false),
-			retryListingAsync: _ => { retried = true; return Task.FromResult(true); },
-			window: new CodacyRetryWindow(TimeSpan.FromHours(1)),
-			key: "acme/Absent",
-			now: _now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		var state = await probe.ResolveAsync(HourWindow(), "acme/Absent", _now);
 
 		state.Should().Be(CodacyTrackingState.NotAdded);
-		retried.Should().BeFalse("a repository Codacy does not hold will not start answering on a retry");
+		probe.Retried.Should().BeEmpty("a repository Codacy does not hold will not start answering on a retry");
 	}
 
 	[Fact]
 	public async Task ShouldRetryTheListing_WhenTheRepositoryIsThereAfterAll()
 	{
 		// The 404 was about something other than absence, so the listing is worth asking again.
-		var attempts = 0;
+		var probe = new TrackingProbe(isAdded: true, retryFinds: true);
 
-		var state = await CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(true),
-			retryListingAsync: _ => { attempts++; return Task.FromResult(true); },
-			window: new CodacyRetryWindow(TimeSpan.FromHours(1)),
-			key: "acme/Present",
-			now: _now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		var state = await probe.ResolveAsync(HourWindow(), "acme/Present", _now);
 
 		state.Should().Be(CodacyTrackingState.Listed);
-		attempts.Should().Be(1);
+		probe.Retried.Should().HaveCount(1);
 	}
 
 	[Fact]
@@ -63,13 +78,9 @@ public class CodacyTrackingTests(ITestOutputHelper output) : TestWithOutput(outp
 	{
 		// Added to Codacy with nothing listed for the branch. CQ-03 has a sentence for exactly this
 		// state, and it is the one the reader can act on.
-		var state = await CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(true),
-			retryListingAsync: _ => Task.FromResult(false),
-			window: new CodacyRetryWindow(TimeSpan.FromHours(1)),
-			key: "acme/Unanalysed",
-			now: _now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		var probe = new TrackingProbe(isAdded: true, retryFinds: false);
+
+		var state = await probe.ResolveAsync(HourWindow(), "acme/Unanalysed", _now);
 
 		state.Should().Be(CodacyTrackingState.AddedButNotListed);
 	}
@@ -79,23 +90,15 @@ public class CodacyTrackingTests(ITestOutputHelper output) : TestWithOutput(outp
 	{
 		// Three rules ask for the same repository in one sweep. One retry an hour is the whole budget,
 		// and the repositories that need it are the ones a retry cannot help quickly anyway.
-		var window = new CodacyRetryWindow(TimeSpan.FromHours(1));
-		var attempts = 0;
+		var window = HourWindow();
+		var probe = new TrackingProbe(isAdded: true, retryFinds: false);
 
-		Task<CodacyTrackingState> Resolve(DateTimeOffset now) => CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(true),
-			retryListingAsync: _ => { attempts++; return Task.FromResult(false); },
-			window: window,
-			key: "acme/Unanalysed",
-			now: now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		await probe.ResolveAsync(window, "acme/Unanalysed", _now);
+		await probe.ResolveAsync(window, "acme/Unanalysed", _now.AddMinutes(30));
+		await probe.ResolveAsync(window, "acme/Unanalysed", _now.AddMinutes(59));
 
-		await Resolve(_now);
-		await Resolve(_now.AddMinutes(30));
-		await Resolve(_now.AddMinutes(59));
-
-		attempts.Should().Be(1, "the second and third asks fall inside the hour");
-		(await Resolve(_now.AddMinutes(30))).Should().Be(
+		probe.Retried.Should().HaveCount(1, "the second and third asks fall inside the hour");
+		(await probe.ResolveAsync(window, "acme/Unanalysed", _now.AddMinutes(30))).Should().Be(
 			CodacyTrackingState.AddedButNotListed,
 			"a skipped retry still reports the repository as present");
 	}
@@ -103,43 +106,27 @@ public class CodacyTrackingTests(ITestOutputHelper output) : TestWithOutput(outp
 	[Fact]
 	public async Task ShouldRetryAgain_OnceTheHourHasPassed()
 	{
-		var window = new CodacyRetryWindow(TimeSpan.FromHours(1));
-		var attempts = 0;
+		var window = HourWindow();
+		var probe = new TrackingProbe(isAdded: true, retryFinds: false);
 
-		Task<CodacyTrackingState> Resolve(DateTimeOffset now) => CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(true),
-			retryListingAsync: _ => { attempts++; return Task.FromResult(false); },
-			window: window,
-			key: "acme/Unanalysed",
-			now: now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		await probe.ResolveAsync(window, "acme/Unanalysed", _now);
+		await probe.ResolveAsync(window, "acme/Unanalysed", _now.AddHours(1).AddSeconds(1));
 
-		await Resolve(_now);
-		await Resolve(_now.AddHours(1).AddSeconds(1));
-
-		attempts.Should().Be(2);
+		probe.Retried.Should().HaveCount(2);
 	}
 
 	[Fact]
 	public async Task ShouldBudgetEachRepositorySeparately()
 	{
 		// A sweep of eighty repositories must not spend one repository's retry on another's behalf.
-		var window = new CodacyRetryWindow(TimeSpan.FromHours(1));
-		var attempts = new List<string>();
+		var window = HourWindow();
+		var probe = new TrackingProbe(isAdded: true, retryFinds: false);
 
-		Task<CodacyTrackingState> Resolve(string key) => CodacyTracking.ResolveAsync(
-			isAddedAsync: _ => Task.FromResult(true),
-			retryListingAsync: _ => { attempts.Add(key); return Task.FromResult(false); },
-			window: window,
-			key: key,
-			now: _now,
-			cancellationToken: TestContext.Current.CancellationToken);
+		await probe.ResolveAsync(window, "acme/One", _now);
+		await probe.ResolveAsync(window, "acme/Two", _now);
+		await probe.ResolveAsync(window, "acme/One", _now);
 
-		await Resolve("acme/One");
-		await Resolve("acme/Two");
-		await Resolve("acme/One");
-
-		attempts.Should().Equal("acme/One", "acme/Two");
+		probe.Retried.Should().Equal("acme/One", "acme/Two");
 	}
 
 	[Fact]
@@ -147,7 +134,7 @@ public class CodacyTrackingTests(ITestOutputHelper output) : TestWithOutput(outp
 	{
 		// Every rule in a parallel sweep reaches the window at once, and a check-then-record that is
 		// not atomic hands all of them the retry.
-		var window = new CodacyRetryWindow(TimeSpan.FromHours(1));
+		var window = HourWindow();
 		var granted = 0;
 
 		Parallel.For(0, 64, _ =>

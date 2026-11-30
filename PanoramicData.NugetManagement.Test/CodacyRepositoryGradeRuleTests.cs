@@ -13,7 +13,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	[Fact]
 	public async Task IsNotApplicable_WhenCodacyIsNotConfigured()
 	{
-		var result = await Rule(Graded(100, "A")).EvaluateAsync(Context(codacy: null), TestContext.Current.CancellationToken);
+		var result = await Evaluate(Graded(100, "A"), codacy: null);
 
 		result.IsApplicable.Should().BeFalse();
 	}
@@ -21,7 +21,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	[Fact]
 	public async Task Passes_WhenTheRepositoryIsGradedA()
 	{
-		var result = await Rule(Graded(97, "A")).EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
+		var result = await Evaluate(Graded(97, "A"), Token());
 
 		result.Passed.Should().BeTrue();
 		result.Message.Should().Contain("A").And.Contain("97");
@@ -31,7 +31,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	public async Task FailsAsAnError_WhenTheRepositoryIsGradedBelowA()
 	{
 		// Values from Jira.Api's Codacy repository endpoint on 2026-11-08: grade 86, letter B.
-		var result = await Rule(Graded(86, "B")).EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
+		var result = await Evaluate(Graded(86, "B"), Token());
 
 		result.Passed.Should().BeFalse();
 		result.Severity.Should().Be(AssessmentSeverity.Error);
@@ -45,7 +45,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	[Fact]
 	public async Task Passes_WhenTheGradeMeetsALowerConfiguredMinimum()
 	{
-		var result = await Rule(Graded(86, "B")).EvaluateAsync(Context(Token(CodacyLevel.B)), TestContext.Current.CancellationToken);
+		var result = await Evaluate(Graded(86, "B"), Token(CodacyLevel.B));
 
 		result.Passed.Should().BeTrue();
 	}
@@ -57,7 +57,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 		// and asking Codacy for main answered "Unable to find branch".
 		var grade = new CodacyRepositoryGrade { IsTracked = true, IsBranchAnalysed = false, CodacyDefaultBranch = "master" };
 
-		var result = await Rule(grade).EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
+		var result = await Evaluate(grade, Token());
 
 		result.Passed.Should().BeFalse();
 		result.Severity.Should().Be(AssessmentSeverity.Error);
@@ -77,8 +77,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	[Fact]
 	public async Task Passes_WhenTheRepositoryIsNotTrackedByCodacy()
 	{
-		var result = await Rule(new CodacyRepositoryGrade { IsTracked = false })
-			.EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
+		var result = await Evaluate(new CodacyRepositoryGrade { IsTracked = false }, Token());
 
 		result.Passed.Should().BeTrue();
 	}
@@ -86,8 +85,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 	[Fact]
 	public async Task Passes_WhenCodacyHasNotGradedTheBranchYet()
 	{
-		var result = await Rule(new CodacyRepositoryGrade { IsTracked = true })
-			.EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
+		var result = await Evaluate(new CodacyRepositoryGrade { IsTracked = true }, Token());
 
 		result.Passed.Should().BeTrue();
 	}
@@ -110,6 +108,9 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 		rule.Severity.Should().Be(AssessmentSeverity.Error);
 		rule.Should().BeAssignableTo<IRemotelyGraded>();
 	}
+
+	private static Task<RuleResult> Evaluate(CodacyRepositoryGrade grade, CodacyOptions? codacy)
+		=> Rule(grade).EvaluateAsync(Context(codacy), TestContext.Current.CancellationToken);
 
 	private static CodacyRepositoryGradeRule Rule(CodacyRepositoryGrade grade) => new(new FakeService(grade));
 
@@ -139,7 +140,7 @@ public class CodacyRepositoryGradeRuleTests(ITestOutputHelper output) : TestWith
 		{
 			ArgumentException.ThrowIfNullOrWhiteSpace(apiToken);
 			cancellationToken.ThrowIfCancellationRequested();
-			AskedAbout =$"{organizationName}/{repositoryName}@{branch}";
+			AskedAbout = $"{organizationName}/{repositoryName}@{branch}";
 			return Task.FromResult(grade);
 		}
 	}

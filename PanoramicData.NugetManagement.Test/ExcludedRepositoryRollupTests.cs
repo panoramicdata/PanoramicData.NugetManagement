@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Web.Models;
@@ -17,10 +16,7 @@ namespace PanoramicData.NugetManagement.Test;
 /// </remarks>
 public class ExcludedRepositoryRollupTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
 {
-	private readonly string _temporaryDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
+	private readonly B1TempDirectory _temp = new();
 
 	private const string _governed = "panoramicdata/Governed.Api";
 	private const string _excluded = "panoramicdata/Excluded.Cli";
@@ -102,22 +98,13 @@ public class ExcludedRepositoryRollupTests(ITestOutputHelper output) : TestWithO
 
 	private List<NavItem> BuildTree(bool excludeTheUnassessedOne = true)
 	{
-		var rows = SampleRows();
-
-		Directory.CreateDirectory(_temporaryDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_temporaryDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
+		var cache = _temp.CreateCache(SampleRows());
 
 		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
 
 		// A settings file of this test's own: the two-argument constructor reads and writes the
 		// developer's real runtime-settings.json.
-		var runtimeSettings = new RuntimeSettingsService(
-			settings,
-			NullLogger<RuntimeSettingsService>.Instance,
-			Path.Combine(_temporaryDirectory, "runtime-settings.json"));
+		var runtimeSettings = _temp.CreateSettings();
 
 		if (excludeTheUnassessedOne)
 		{
@@ -130,18 +117,7 @@ public class ExcludedRepositoryRollupTests(ITestOutputHelper output) : TestWithO
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_temporaryDirectory))
-			{
-				Directory.Delete(_temporaryDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		_temp.Dispose();
 		GC.SuppressFinalize(this);
 	}
 }

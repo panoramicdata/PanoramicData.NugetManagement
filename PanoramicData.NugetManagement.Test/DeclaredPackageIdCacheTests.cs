@@ -10,12 +10,9 @@ public class DeclaredPackageIdCacheTests(ITestOutputHelper output) : TestWithOut
 {
 	private static readonly DateTimeOffset _pushedAt = new(2026, 10, 12, 9, 30, 0, TimeSpan.Zero);
 
-	private readonly string _directory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
+	private readonly B1TempDirectory _temp = new();
 
-	private string CachePath => Path.Combine(_directory, "declared-package-ids.json");
+	private string CachePath => _temp.Combine("declared-package-ids.json");
 
 	[Fact]
 	public void AnAnswerShouldBeReusedWhileNobodyHasPushed()
@@ -97,7 +94,7 @@ public class DeclaredPackageIdCacheTests(ITestOutputHelper output) : TestWithOut
 	[Fact]
 	public void AnUnreadableFileShouldMeanAnEmptyCacheNotAFailure()
 	{
-		Directory.CreateDirectory(_directory);
+		_temp.Create();
 		File.WriteAllText(CachePath, "{ this is not json");
 
 		var cache = new DeclaredPackageIdCache(CachePath);
@@ -108,18 +105,7 @@ public class DeclaredPackageIdCacheTests(ITestOutputHelper output) : TestWithOut
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_directory))
-			{
-				Directory.Delete(_directory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		_temp.Dispose();
 		GC.SuppressFinalize(this);
 	}
 }

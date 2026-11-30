@@ -22,6 +22,13 @@ public class CodacySecurityRuleTests(ITestOutputHelper output) : TestWithOutput(
 			FileContents = []
 		};
 
+	private static void AssertFailedWithCount(RuleResult result, AssessmentSeverity severity, string count)
+	{
+		result.Passed.Should().BeFalse();
+		result.Severity.Should().Be(severity);
+		result.Message.Should().Contain(count);
+	}
+
 	private static CodacyOptions Token() => new() { ApiToken = "test-token" };
 
 	private static CodacySecurityFinding Finding(
@@ -83,9 +90,7 @@ public class CodacySecurityRuleTests(ITestOutputHelper output) : TestWithOutput(
 		var result = await new CriticalSecurityFindingsRule(service)
 			.EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
 
-		result.Passed.Should().BeFalse();
-		result.Severity.Should().Be(AssessmentSeverity.Error);
-		result.Message.Should().Contain("1");
+		AssertFailedWithCount(result, AssessmentSeverity.Error, "1");
 		result.Advisory.Should().NotBeNull();
 		result.Advisory!.Detail.Should().Contain("OS command injection");
 	}
@@ -102,9 +107,7 @@ public class CodacySecurityRuleTests(ITestOutputHelper output) : TestWithOutput(
 		var result = await new HighSecurityFindingsRule(service)
 			.EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
 
-		result.Passed.Should().BeFalse();
-		result.Severity.Should().Be(AssessmentSeverity.Warning);
-		result.Message.Should().Contain("2");
+		AssertFailedWithCount(result, AssessmentSeverity.Warning, "2");
 	}
 
 	[Fact]
@@ -118,9 +121,7 @@ public class CodacySecurityRuleTests(ITestOutputHelper output) : TestWithOutput(
 		var result = await new OtherSecurityFindingsRule(service)
 			.EvaluateAsync(Context(Token()), TestContext.Current.CancellationToken);
 
-		result.Passed.Should().BeFalse();
-		result.Severity.Should().Be(AssessmentSeverity.Info);
-		result.Message.Should().Contain("2");
+		AssertFailedWithCount(result, AssessmentSeverity.Info, "2");
 	}
 
 	[Theory]

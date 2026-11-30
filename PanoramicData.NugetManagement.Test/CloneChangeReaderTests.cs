@@ -5,50 +5,22 @@ using PanoramicData.NugetManagement.Web.Services;
 namespace PanoramicData.NugetManagement.Test;
 
 /// <summary>Tests for <see cref="CloneChangeReader"/>: git HEAD against the working tree of a clone.</summary>
-public class CloneChangeReaderTests : TestWithOutput, IDisposable
+public class CloneChangeReaderTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
 {
-	private readonly string _root = Path.Combine(Path.GetTempPath(), "nugetmanagement-tests", $"changes-{Guid.NewGuid():n}");
+	private readonly string _root = B1GitHarness.InitRepository(
+		"changes",
+		("keep.txt", "one\n"),
+		("gone.txt", "bye\n"),
+		("sp ace é.txt", "x\n"));
 	private readonly CloneChangeReader _reader = new();
-
-	public CloneChangeReaderTests(ITestOutputHelper output) : base(output)
-	{
-		Directory.CreateDirectory(_root);
-		Git("init", "-q");
-		Git("config", "user.email", "t@example.com");
-		Git("config", "user.name", "t");
-		Git("config", "core.autocrlf", "false");
-		File.WriteAllText(Path.Combine(_root, "keep.txt"), "one\n");
-		File.WriteAllText(Path.Combine(_root, "gone.txt"), "bye\n");
-		File.WriteAllText(Path.Combine(_root, "sp ace é.txt"), "x\n");
-		Git("add", "-A");
-		Git("commit", "-q", "-m", "init");
-	}
 
 	public void Dispose()
 	{
-		foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-		{
-			File.SetAttributes(file, FileAttributes.Normal);
-		}
-
-		Directory.Delete(_root, recursive: true);
+		B1GitHarness.DeleteTree(_root);
 		GC.SuppressFinalize(this);
 	}
 
-	private void Git(params string[] args)
-	{
-		var info = new ProcessStartInfo("git") { WorkingDirectory = _root, RedirectStandardOutput = true, RedirectStandardError = true };
-		foreach (var arg in args)
-		{
-			info.ArgumentList.Add(arg);
-		}
-
-		using var process = Process.Start(info)!; // nosemgrep
-		process.StandardOutput.ReadToEnd();
-		process.StandardError.ReadToEnd();
-		process.WaitForExit();
-		process.ExitCode.Should().Be(0);
-	}
+	private void Git(params string[] args) => B1GitHarness.RunGit(_root, args);
 
 	[Fact]
 	public void CleanTree_HasNoChanges()
@@ -149,6 +121,13 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 		await act.Should().ThrowAsync<OperationCanceledException>();
 	}
 
+	private FilePair ReadHugeAddedPair()
+	{
+		File.WriteAllText(Path.Combine(_root, "big.txt"), new string('a', 1_048_577));
+
+		return _reader.ReadPair(_root, new ChangedFile("big.txt", ChangeKind.Added));
+	}
+
 	private static WorkItem NewItem() => new()
 	{
 		Id = "1",
@@ -203,8 +182,7 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 	[Fact]
 	public void HugeFile_IsNotDiffable()
 	{
-		File.WriteAllText(Path.Combine(_root, "big.txt"), new string('a', 1_048_577));
-		var pair = _reader.ReadPair(_root, new ChangedFile("big.txt", ChangeKind.Added));
+		var pair = ReadHugeAddedPair();
 		pair.NotDiffableReason.Should().StartWith("file too large");
 	}
 
@@ -222,7 +200,7 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 	public void MissingDirectory_AndNonRepo_AreEmpty()
 	{
 		_reader.ReadChanges(Path.Combine(_root, "nope")).Should().BeEmpty();
-		var plain = Path.Combine(Path.GetTempPath(), "nugetmanagement-tests", $"plain-{Guid.NewGuid():n}");
+		var plain = B1GitHarness.NewPath("plain");
 		Directory.CreateDirectory(plain);
 		try
 		{
@@ -237,11 +215,11 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 	[Fact]
 	public void RepoWithNoCommits_IsEmpty()
 	{
-		var fresh = Path.Combine(Path.GetTempPath(), "nugetmanagement-tests", $"fresh-{Guid.NewGuid():n}");
+		var fresh = B1GitHarness.NewPath("fresh");
 		Directory.CreateDirectory(fresh);
 		try
 		{
-			RunGitIn(fresh, "init", "-q");
+			B1GitHarness.RunGit(fresh, "init", "-q");
 			File.WriteAllText(Path.Combine(fresh, "a.txt"), "a\n");
 			_reader.ReadChanges(fresh).Should().BeEmpty();
 		}
@@ -254,7 +232,7 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 	[Fact]
 	public void ReadPair_CloneVanishes_DoesNotThrow()
 	{
-		var gone = Path.Combine(Path.GetTempPath(), "nugetmanagement-tests", $"vanished-{Guid.NewGuid():n}");
+		var gone = B1GitHarness.NewPath("vanished");
 		var pair = _reader.ReadPair(gone, new ChangedFile("keep.txt", ChangeKind.Modified));
 		pair.NotDiffableReason.Should().Be("could not read file");
 		pair.Original.Should().BeEmpty();
@@ -272,8 +250,7 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 	[Fact]
 	public void HugeFile_ReportsSizeWithoutReturningContent()
 	{
-		File.WriteAllText(Path.Combine(_root, "big.txt"), new string('a', 1_048_577));
-		var pair = _reader.ReadPair(_root, new ChangedFile("big.txt", ChangeKind.Added));
+		var pair = ReadHugeAddedPair();
 		pair.NotDiffableReason.Should().Be("file too large (1048577 bytes)");
 		pair.Original.Should().BeEmpty();
 		pair.Modified.Should().BeEmpty();
@@ -341,7 +318,7 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 		}
 		finally
 		{
-			DeleteDirectory(control);
+			B1GitHarness.DeleteTree(control);
 		}
 
 		var changes = _reader.ReadChanges(_root);
@@ -386,30 +363,5 @@ public class CloneChangeReaderTests : TestWithOutput, IDisposable
 		{
 			File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), overwrite: true);
 		}
-	}
-
-	private static void DeleteDirectory(string path)
-	{
-		foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-		{
-			File.SetAttributes(file, FileAttributes.Normal);
-		}
-
-		Directory.Delete(path, recursive: true);
-	}
-
-	private static void RunGitIn(string directory, params string[] args)
-	{
-		var info = new ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true };
-		foreach (var arg in args)
-		{
-			info.ArgumentList.Add(arg);
-		}
-
-		using var process = Process.Start(info)!; // nosemgrep
-		process.StandardOutput.ReadToEnd();
-		process.StandardError.ReadToEnd();
-		process.WaitForExit();
-		process.ExitCode.Should().Be(0);
 	}
 }
