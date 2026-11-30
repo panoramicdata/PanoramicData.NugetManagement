@@ -53,4 +53,10 @@ public sealed class LocalContextFacts
 
 	/// <summary>Gets whether the repository is private, or null when GitHub could not be asked.</summary>
 	public bool? IsPrivateRepository { get; init; }
+
+	/// <summary>Gets the main_protection custom property value, resolved by the caller; empty when unset, null when unknown.</summary>
+	public string? MainProtection { get; init; }
+
+	/// <summary>Gets whether the repository is archived or a fork, or null when GitHub could not be asked.</summary>
+	public bool? IsArchivedOrFork { get; init; }
 }

@@ -23,7 +23,9 @@ internal static class B3RemediationTestSupport
 			FileContents = new Dictionary<string, string>(),
 			PrivateVulnerabilityReportingEnabled = false,
 			SponsorshipsEnabled = false,
-			IsPrivateRepository = false
+			IsPrivateRepository = false,
+			MainProtection = string.Empty,
+			IsArchivedOrFork = false
 		};
 
 		var result = await RuleRegistry.Rules.Single(r => r.RuleId == ruleId)
