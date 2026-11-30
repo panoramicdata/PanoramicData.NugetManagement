@@ -5,7 +5,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// <summary>
 /// Checks that the CI workflow uses fetch-depth: 0 for Nerdbank.GitVersioning.
 /// </summary>
-public class CiCheckoutFetchDepthRule : RuleBase
+public class CiCheckoutFetchDepthRule : CiWorkflowRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "CI-04";
@@ -14,31 +14,22 @@ public class CiCheckoutFetchDepthRule : RuleBase
 	public override string RuleName => "CI checkout uses fetch-depth: 0";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.CiCd;
-
-	/// <inheritdoc />
 	public override AssessmentSeverity Severity => AssessmentSeverity.Error;
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
-	{
-		var ciWorkflowPath = CiWorkflowPathResolver.Resolve(context);
-		var content = context.GetFileContent(ciWorkflowPath);
-		if (content is null)
-		{
-			return Task.FromResult(Fail(
-				"CI workflow not found — cannot check fetch-depth.",
-				new RuleAdvisory
-				{
-					Summary = $"Create `{ciWorkflowPath}` and configure actions/checkout with `fetch-depth: 0`",
-					Detail = "Set `fetch-depth: 0` on the `actions/checkout` step so Nerdbank.GitVersioning can calculate the version from the full git history.",
-					Data = new() { ["expected_path"] = ciWorkflowPath }
-				}));
-		}
+	protected override RuleResult WorkflowNotFound(string ciWorkflowPath)
+		=> MissingWorkflowFailure(
+			ciWorkflowPath,
+			"CI workflow not found — cannot check fetch-depth.",
+			$"Create `{ciWorkflowPath}` and configure actions/checkout with `fetch-depth: 0`",
+			"Set `fetch-depth: 0` on the `actions/checkout` step so Nerdbank.GitVersioning can calculate the version from the full git history.");
 
+	/// <inheritdoc />
+	protected override RuleResult EvaluateWorkflow(RepositoryContext context, string ciWorkflowPath, string content)
+	{
 		if (Contains(content, "fetch-depth: 0"))
 		{
-			return Task.FromResult(Pass("CI checkout uses fetch-depth: 0."));
+			return Pass("CI checkout uses fetch-depth: 0.");
 		}
 
 		var data = new Dictionary<string, object> { ["workflow_file"] = ciWorkflowPath };
@@ -51,13 +42,13 @@ public class CiCheckoutFetchDepthRule : RuleBase
 			data["file"] = ciWorkflowPath;
 		}
 
-		return Task.FromResult(Fail(
+		return Fail(
 			"CI checkout does not use fetch-depth: 0, which is required for Nerdbank.GitVersioning.",
 			new RuleAdvisory
 			{
 				Summary = "Set `fetch-depth: 0` on actions/checkout for NBGV version calculation",
 				Detail = "Add `with: fetch-depth: 0` to the `actions/checkout` step in the CI workflow. This is required for Nerdbank.GitVersioning to calculate the correct version.",
 				Data = data
-			}));
+			});
 	}
 }

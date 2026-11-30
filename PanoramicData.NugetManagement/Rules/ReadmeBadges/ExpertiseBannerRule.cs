@@ -7,7 +7,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// Checks that README.md opens with the configured statement that Panoramic Data are API and .NET
 /// experts who can help, linking to the contact and software services pages.
 /// </summary>
-public class ExpertiseBannerRule : RuleBase
+public class ExpertiseBannerRule : PackableReadmeRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "README-05";
@@ -16,32 +16,21 @@ public class ExpertiseBannerRule : RuleBase
 	public override string RuleName => "Expertise statement at the top of README";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.ReadmeBadges;
-
-	/// <inheritdoc />
-	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
-
-	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
+	protected override RuleResult EvaluatePackable(RepositoryContext context)
 	{
-		if (!context.Options.IsPackable)
-		{
-			return Task.FromResult(Pass("Repository is not packable — skipping."));
-		}
-
 		var readme = context.GetFileContent("README.md");
 		if (readme is null)
 		{
-			return Task.FromResult(NotApplicable("README.md is missing or not fetched; README-01 reports that."));
+			return NotApplicable("README.md is missing or not fetched; README-01 reports that.");
 		}
 
 		var banner = ReadmeExpertiseBanner.Render(context.Options.ExpertiseBannerTemplate, context.Name);
 		if (ReadmeExpertiseBanner.IsAtTop(readme, banner))
 		{
-			return Task.FromResult(Pass("README.md opens with the expertise statement."));
+			return Pass("README.md opens with the expertise statement.");
 		}
 
-		return Task.FromResult(Fail(
+		return Fail(
 			"README.md does not open with the expertise statement.",
 			new RuleAdvisory
 			{
@@ -53,6 +42,6 @@ public class ExpertiseBannerRule : RuleBase
 					["remediation_type"] = "insert_readme_banner",
 					["banner"] = banner
 				}
-			}));
+			});
 	}
 }

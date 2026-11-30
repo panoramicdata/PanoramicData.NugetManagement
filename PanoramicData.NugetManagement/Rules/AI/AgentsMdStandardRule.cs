@@ -11,7 +11,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// this tool generated earlier is replaced; a hand-written file with a leak fails with no fix, because
 /// only a person can tell which of its lines are theirs.
 /// </remarks>
-public class AgentsMdStandardRule : RuleBase
+public class AgentsMdStandardRule : AgentsMdRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "AI-02";
@@ -20,39 +20,29 @@ public class AgentsMdStandardRule : RuleBase
 	public override string RuleName => "AGENTS.md follows the instructions standard";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.AI;
+	protected override RuleResult WhenMissing() => Fail(
+		"AGENTS.md not found at repository root.",
+		new RuleAdvisory
+		{
+			Summary = "Create AGENTS.md from the standard public template",
+			Detail = "AGENTS.md is the one instructions file that Claude Code, Codex and Copilot all read. The template is standalone and mentions Panoramic Data only in a generic staff section.",
+			Data = new()
+			{
+				["expected_path"] = "AGENTS.md",
+				["template_content"] = Standards.AgentsMdContent
+			}
+		});
 
 	/// <inheritdoc />
-	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
+	protected override RuleResult WhenManagedBySkills()
+		=> Pass("AGENTS.md carries the PanoramicData.Skills managed block, which that repository audits.");
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
+	protected override RuleResult WhenUnmanaged(string content)
 	{
-		var content = context.GetFileContent("AGENTS.md");
-		if (content is null)
-		{
-			return Task.FromResult(Fail(
-				"AGENTS.md not found at repository root.",
-				new RuleAdvisory
-				{
-					Summary = "Create AGENTS.md from the standard public template",
-					Detail = "AGENTS.md is the one instructions file that Claude Code, Codex and Copilot all read. The template is standalone and mentions Panoramic Data only in a generic staff section.",
-					Data = new()
-					{
-						["expected_path"] = "AGENTS.md",
-						["template_content"] = Standards.AgentsMdContent
-					}
-				}));
-		}
-
-		if (Standards.HasManagedBlock(content))
-		{
-			return Task.FromResult(Pass("AGENTS.md carries the PanoramicData.Skills managed block, which that repository audits."));
-		}
-
 		if (Standards.IsGeneratedByThisTool(content, Standards.PreviousAgentsMdContent, Standards.LegacyAgentsMdContent, Standards.PreviousStandaloneAgentsMdContent, Standards.PreviousPriorityAgentsMdContent))
 		{
-			return Task.FromResult(Fail(
+			return Fail(
 				"AGENTS.md is an earlier generated template that has since been replaced.",
 				new RuleAdvisory
 				{
@@ -64,11 +54,11 @@ public class AgentsMdStandardRule : RuleBase
 						["file"] = "AGENTS.md",
 						["new_content"] = Standards.AgentsMdContent
 					}
-				}));
+				});
 		}
 
 		var leaks = Standards.FindPublicAgentsMdLeaks(content);
-		return Task.FromResult(leaks.Count == 0
+		return leaks.Count == 0
 			? Pass("AGENTS.md is standalone.")
 			: Fail(
 				"AGENTS.md " + string.Join(" and ", leaks) + ".",
@@ -76,6 +66,6 @@ public class AgentsMdStandardRule : RuleBase
 				{
 					Summary = "Remove the internal tooling references from AGENTS.md",
 					Detail = "A public repository must not describe Panoramic Data's internal tooling. Keep the generic staff section, and remove the rest by hand: the file holds text this tool did not generate."
-				}));
+				});
 	}
 }

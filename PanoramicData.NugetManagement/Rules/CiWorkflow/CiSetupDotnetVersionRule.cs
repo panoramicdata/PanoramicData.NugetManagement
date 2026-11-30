@@ -7,41 +7,20 @@ namespace PanoramicData.NugetManagement.Rules;
 /// Checks that the CI workflow uses the latest actions/setup-dotnet version
 /// and the correct .NET SDK version.
 /// </summary>
-public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
+public partial class CiSetupDotnetVersionRule : CiActionVersionRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "CI-06";
 
 	/// <inheritdoc />
-	public bool Governs(DependencyRef dependency)
-		=> dependency == new DependencyRef(DependencyEcosystem.GitHubActions, "actions/setup-dotnet");
-
-	/// <inheritdoc />
-	/// <remarks>
-	/// One action, and a failure of this rule is always a failure about that action, so there is
-	/// nothing to narrow: whatever it governs, it moves.
-	/// </remarks>
-	public bool WillMove(RuleResult failure, DependencyRef dependency) => Governs(dependency);
-
-	/// <inheritdoc />
 	public override string RuleName => "CI uses latest setup-dotnet and SDK";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.CiCd;
+	protected override string ActionName => "actions/setup-dotnet";
 
 	/// <inheritdoc />
-	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
-
-	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
+	protected override RuleResult EvaluateWorkflow(RepositoryContext context, string ciWorkflowPath, string content)
 	{
-		var ciWorkflowPath = CiWorkflowPathResolver.Resolve(context);
-		var content = context.GetFileContent(ciWorkflowPath);
-		if (content is null)
-		{
-			return Task.FromResult(WorkflowNotFound(ciWorkflowPath));
-		}
-
 		var floor = Services.ActionVersionCatalog.Default.GetFloorSpec("actions/setup-dotnet", Standards.LatestActionsSetupDotnetVersion);
 		var (hasAction, used) = GitHubActionVersion.UsesAtLeast(content, "actions/setup-dotnet", floor);
 		if (used is not null)
@@ -54,8 +33,8 @@ public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
 
 		if (hasAction && hasSdk && staleElsewhere.Count == 0)
 		{
-			return Task.FromResult(Pass(
-				$"CI uses actions/setup-dotnet@v{used} (at or above {floor}) with {Standards.LatestDotNetVersionSpecifier}."));
+			return Pass(
+				$"CI uses actions/setup-dotnet@v{used} (at or above {floor}) with {Standards.LatestDotNetVersionSpecifier}.");
 		}
 
 		var data = new Dictionary<string, object>
@@ -66,14 +45,14 @@ public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
 
 		AddRemediation(data, content, ciWorkflowPath, floor, hasAction, used, hasSdk, staleElsewhere);
 
-		return Task.FromResult(Fail(
+		return Fail(
 			FailureMessage(hasAction && hasSdk, floor, used, staleElsewhere),
 			new RuleAdvisory
 			{
 				Summary = $"Update actions/setup-dotnet to {floor} or later and SDK",
 				Detail = $"Update to `uses: actions/setup-dotnet@{floor}` (or later) with `dotnet-version: {Standards.LatestDotNetVersionSpecifier}`.",
 				Data = data
-			}));
+			});
 	}
 
 	private static string FailureMessage(bool onLatestSdk, string floor, int? used, IReadOnlyList<string> staleElsewhere)
@@ -189,7 +168,8 @@ public partial class CiSetupDotnetVersionRule : RuleBase, IGovernsDependency
 		=> path.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase)
 			&& (path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase));
 
-	private RuleResult WorkflowNotFound(string ciWorkflowPath)
+	/// <inheritdoc />
+	protected override RuleResult WorkflowNotFound(string ciWorkflowPath)
 		=> Fail(
 			"CI workflow not found.",
 			new RuleAdvisory

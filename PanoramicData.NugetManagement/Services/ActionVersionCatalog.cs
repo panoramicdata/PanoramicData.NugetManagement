@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
 using PanoramicData.NugetManagement.Rules;
 
 namespace PanoramicData.NugetManagement.Services;
@@ -87,25 +86,7 @@ public sealed class ActionVersionCatalog
 	}
 
 	private void Persist()
-	{
-		if (string.IsNullOrEmpty(_filePath))
-		{
-			return;
-		}
-
-		try
-		{
-			var ordered = _learned
-				.OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
-				.ToDictionary(kvp => kvp.Key, kvp => $"v{kvp.Value}");
-			var json = JsonSerializer.Serialize(ordered, JsonOptions);
-			File.WriteAllText(_filePath, json);
-		}
-		catch
-		{
-			// Read-only environment (e.g. a deployed server): learning is best-effort.
-		}
-	}
+		=> LearnedFloorFile.TryWrite(_filePath, _learned.Select(kvp => KeyValuePair.Create(kvp.Key, $"v{kvp.Value}")));
 
 	private static Dictionary<string, int> Load(string? filePath)
 	{
@@ -117,7 +98,7 @@ public sealed class ActionVersionCatalog
 
 		try
 		{
-			var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(filePath));
+			var parsed = LearnedFloorFile.Read(filePath);
 			if (parsed is not null)
 			{
 				foreach (var (action, spec) in parsed)
@@ -134,8 +115,6 @@ public sealed class ActionVersionCatalog
 		return result;
 	}
 
-	private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-
 	// ── Process-wide default instance used by the rules ──
 
 	private static ActionVersionCatalog? _default;
@@ -146,28 +125,7 @@ public sealed class ActionVersionCatalog
 	/// </summary>
 	public static ActionVersionCatalog Default
 	{
-		get => _default ??= new ActionVersionCatalog(ResolveDefaultPath());
+		get => _default ??= new ActionVersionCatalog(RepositoryRootFile.Resolve("action-versions.json"));
 		set => _default = value;
-	}
-
-	/// <summary>
-	/// Resolves the path to <c>action-versions.json</c> at the scanner repository root (next to the
-	/// solution file), walking up from the running assembly. Returns a best-effort path even when the
-	/// file does not yet exist so it can be created on first learning.
-	/// </summary>
-	private static string? ResolveDefaultPath()
-	{
-		var dir = AppContext.BaseDirectory;
-		while (dir is not null)
-		{
-			if (File.Exists(Path.Combine(dir, "PanoramicData.NugetManagement.slnx")))
-			{
-				return Path.Combine(dir, "action-versions.json");
-			}
-
-			dir = Directory.GetParent(dir)?.FullName;
-		}
-
-		return null;
 	}
 }

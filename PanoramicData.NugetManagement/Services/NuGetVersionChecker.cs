@@ -85,25 +85,7 @@ public class NuGetVersionChecker
 	{
 		try
 		{
-			// Nullable as of NuGet.Protocol 7.9.0: the source may not offer the resource at all.
-			var metadataResource = await _sourceRepository.GetResourceAsync<PackageMetadataResource>(cancellationToken).ConfigureAwait(false);
-			if (metadataResource is null)
-			{
-				_logger.LogWarning("NuGet source does not provide package metadata; cannot check {PackageId}", packageId);
-				return null;
-			}
-
-			var metadata = await metadataResource.GetMetadataAsync(
-				packageId,
-				includePrerelease: false,
-				includeUnlisted: false,
-				new SourceCacheContext(),
-				NuGet.Common.NullLogger.Instance,
-				cancellationToken).ConfigureAwait(false);
-
-			var latest = metadata
-				.OrderByDescending(m => m.Identity.Version)
-				.FirstOrDefault();
+			var latest = await FindLatestStableAsync(packageId, cancellationToken).ConfigureAwait(false);
 
 			return latest?.Identity.Version.ToNormalizedString();
 		}
@@ -140,27 +122,7 @@ public class NuGetVersionChecker
 	{
 		try
 		{
-			var metadataResource = await _sourceRepository
-				.GetResourceAsync<PackageMetadataResource>(cancellationToken)
-				.ConfigureAwait(false);
-
-			if (metadataResource is null)
-			{
-				_logger.LogWarning("NuGet source does not provide package metadata; cannot check {PackageId}", packageId);
-				return null;
-			}
-
-			var metadata = await metadataResource.GetMetadataAsync(
-				packageId,
-				includePrerelease: false,
-				includeUnlisted: false,
-				new SourceCacheContext(),
-				NuGet.Common.NullLogger.Instance,
-				cancellationToken).ConfigureAwait(false);
-
-			var latest = metadata
-				.OrderByDescending(m => m.Identity.Version)
-				.FirstOrDefault();
+			var latest = await FindLatestStableAsync(packageId, cancellationToken).ConfigureAwait(false);
 
 			// A package with no published date cannot be graced, so it is treated as unknown rather
 			// than defaulted to "published today" (which would grant a fresh grace period forever) or
@@ -234,6 +196,36 @@ public class NuGetVersionChecker
 			currentVersion,
 			latestVersion,
 			ClassifyUpdateLevel(current, latest));
+	}
+
+	/// <summary>
+	/// Finds the newest stable, listed release of a package, or null when the source offers no package
+	/// metadata or the package has no stable release. Lookup failures propagate to the caller.
+	/// </summary>
+	private async Task<IPackageSearchMetadata?> FindLatestStableAsync(string packageId, CancellationToken cancellationToken)
+	{
+		// Nullable as of NuGet.Protocol 7.9.0: the source may not offer the resource at all.
+		var metadataResource = await _sourceRepository
+			.GetResourceAsync<PackageMetadataResource>(cancellationToken)
+			.ConfigureAwait(false);
+
+		if (metadataResource is null)
+		{
+			_logger.LogWarning("NuGet source does not provide package metadata; cannot check {PackageId}", packageId);
+			return null;
+		}
+
+		var metadata = await metadataResource.GetMetadataAsync(
+			packageId,
+			includePrerelease: false,
+			includeUnlisted: false,
+			new SourceCacheContext(),
+			NuGet.Common.NullLogger.Instance,
+			cancellationToken).ConfigureAwait(false);
+
+		return metadata
+			.OrderByDescending(m => m.Identity.Version)
+			.FirstOrDefault();
 	}
 
 	internal static PackageUpdateLevel ClassifyUpdateLevel(NuGetVersion current, NuGetVersion latest)

@@ -352,10 +352,12 @@ public class RepositoryContext
 	{
 		var fileName = Path.GetFileName(projectPath);
 		return fileName.Contains(".Test", StringComparison.OrdinalIgnoreCase)
-			|| fileName.Contains(".Tests", StringComparison.OrdinalIgnoreCase)
-			|| fileName.EndsWith("Tests.csproj", StringComparison.OrdinalIgnoreCase)
-			|| fileName.EndsWith("Test.csproj", StringComparison.OrdinalIgnoreCase);
+			|| _testProjectFileSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
 	}
+
+	private static readonly string[] _testProjectFileSuffixes = ["Tests.csproj", "Test.csproj"];
+
+	private static readonly string[] _nonProductProjectFolders = ["/Fixtures/", "/TestData/", "/Samples/"];
 
 	private static bool ReferencesRoslyn(string? content)
 	{
@@ -476,7 +478,5 @@ public class RepositoryContext
 	}
 
 	private static bool IsAutoIncludedProject(string projectPath)
-		=> !projectPath.Contains("/Fixtures/", StringComparison.OrdinalIgnoreCase)
-			&& !projectPath.Contains("/TestData/", StringComparison.OrdinalIgnoreCase)
-			&& !projectPath.Contains("/Samples/", StringComparison.OrdinalIgnoreCase);
+		=> !_nonProductProjectFolders.Any(folder => projectPath.Contains(folder, StringComparison.OrdinalIgnoreCase));
 }

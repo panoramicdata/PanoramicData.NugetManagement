@@ -5,7 +5,7 @@ namespace PanoramicData.NugetManagement.Rules;
 /// <summary>
 /// Checks that Copyright is set in Directory.Build.props with the expected holder.
 /// </summary>
-public class CopyrightMessageRule : RuleBase
+public class CopyrightMessageRule : DirectoryBuildPropsHolderRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "LIC-03";
@@ -20,46 +20,26 @@ public class CopyrightMessageRule : RuleBase
 	public override AssessmentSeverity Severity => AssessmentSeverity.Error;
 
 	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
-	{
-		var expected = context.Options.ExpectedCopyrightHolder;
-		var content = context.GetFileContent("Directory.Build.props");
-		if (content is null)
-		{
-			return Task.FromResult(Fail(
-				"Directory.Build.props not found.",
-				new RuleAdvisory
-				{
-					Summary = $"Create Directory.Build.props with <Copyright> containing \"{expected}\".",
-					Detail = $"No `Directory.Build.props` file was found. Create one with `<Copyright>Copyright © $(Year) {expected}</Copyright>`.",
-					Data = new()
-					{
-						["file"] = "Directory.Build.props",
-						["expected_holder"] = expected,
-						["remediation_type"] = "ensure_xml_property",
-						["property_name"] = "Copyright",
-						["property_value"] = $"Copyright © {expected}"
-					}
-				}));
-		}
+	protected override string PropertyName => "Copyright";
 
-		var hasCopyright = MsBuildPropertyValueContains(content, "Copyright", expected);
-		return Task.FromResult(hasCopyright
+	/// <inheritdoc />
+	protected override string PropertyValueFor(string expected) => $"Copyright © {expected}";
+
+	/// <inheritdoc />
+	protected override RuleResult WhenFileMissing(string expected)
+		=> HolderFailure(
+			"Directory.Build.props not found.",
+			$"Create Directory.Build.props with <Copyright> containing \"{expected}\".",
+			$"No `Directory.Build.props` file was found. Create one with `<Copyright>Copyright © $(Year) {expected}</Copyright>`.",
+			expected);
+
+	/// <inheritdoc />
+	protected override RuleResult WhenFilePresent(string content, string expected)
+		=> MsBuildPropertyValueContains(content, "Copyright", expected)
 			? Pass($"Copyright message found with \"{expected}\".")
-			: Fail(
+			: HolderFailure(
 				$"Directory.Build.props does not contain Copyright with expected holder \"{expected}\".",
-				new RuleAdvisory
-				{
-					Summary = $"Add <Copyright>Copyright © $(Year) {expected}</Copyright> to Directory.Build.props.",
-					Detail = $"`Directory.Build.props` exists but does not contain a `<Copyright>` element with `{expected}`. Add `<Copyright>Copyright © $(Year) {expected}</Copyright>`.",
-					Data = new()
-					{
-						["file"] = "Directory.Build.props",
-						["expected_holder"] = expected,
-						["remediation_type"] = "ensure_xml_property",
-						["property_name"] = "Copyright",
-						["property_value"] = $"Copyright © {expected}"
-					}
-				}));
-	}
+				$"Add <Copyright>Copyright © $(Year) {expected}</Copyright> to Directory.Build.props.",
+				$"`Directory.Build.props` exists but does not contain a `<Copyright>` element with `{expected}`. Add `<Copyright>Copyright © $(Year) {expected}</Copyright>`.",
+				expected);
 }

@@ -5,41 +5,20 @@ namespace PanoramicData.NugetManagement.Rules;
 /// <summary>
 /// Checks that the CI workflow uses the latest actions/checkout version.
 /// </summary>
-public class CiActionsCheckoutVersionRule : RuleBase, IGovernsDependency
+public class CiActionsCheckoutVersionRule : CiActionVersionRuleBase
 {
 	/// <inheritdoc />
 	public override string RuleId => "CI-05";
 
 	/// <inheritdoc />
-	public bool Governs(DependencyRef dependency)
-		=> dependency == new DependencyRef(DependencyEcosystem.GitHubActions, "actions/checkout");
-
-	/// <inheritdoc />
-	/// <remarks>
-	/// One action, and a failure of this rule is always a failure about that action, so there is
-	/// nothing to narrow: whatever it governs, it moves.
-	/// </remarks>
-	public bool WillMove(RuleResult failure, DependencyRef dependency) => Governs(dependency);
-
-	/// <inheritdoc />
 	public override string RuleName => "CI uses latest actions/checkout";
 
 	/// <inheritdoc />
-	public override AssessmentCategory Category => AssessmentCategory.CiCd;
+	protected override string ActionName => "actions/checkout";
 
 	/// <inheritdoc />
-	public override AssessmentSeverity Severity => AssessmentSeverity.Warning;
-
-	/// <inheritdoc />
-	public override Task<RuleResult> EvaluateAsync(RepositoryContext context, CancellationToken cancellationToken)
+	protected override RuleResult EvaluateWorkflow(RepositoryContext context, string ciWorkflowPath, string content)
 	{
-		var ciWorkflowPath = CiWorkflowPathResolver.Resolve(context);
-		var content = context.GetFileContent(ciWorkflowPath);
-		if (content is null)
-		{
-			return Task.FromResult(WorkflowNotFound(ciWorkflowPath));
-		}
-
 		var floor = Services.ActionVersionCatalog.Default.GetFloorSpec("actions/checkout", Standards.LatestActionsCheckoutVersion);
 		var (meetsFloor, used) = GitHubActionVersion.UsesAtLeast(content, "actions/checkout", floor);
 		if (used is not null)
@@ -49,7 +28,7 @@ public class CiActionsCheckoutVersionRule : RuleBase, IGovernsDependency
 
 		if (meetsFloor)
 		{
-			return Task.FromResult(Pass($"CI uses actions/checkout@v{used} (at or above {floor})."));
+			return Pass($"CI uses actions/checkout@v{used} (at or above {floor}).");
 		}
 
 		var data = new Dictionary<string, object>
@@ -70,7 +49,7 @@ public class CiActionsCheckoutVersionRule : RuleBase, IGovernsDependency
 			data["replacements"] = new[] { $"${{1}}{floor}" };
 		}
 
-		return Task.FromResult(Fail(
+		return Fail(
 			used is null
 				? "CI does not use actions/checkout."
 				: $"CI uses actions/checkout@v{used}; expected {floor} or later.",
@@ -79,10 +58,11 @@ public class CiActionsCheckoutVersionRule : RuleBase, IGovernsDependency
 				Summary = $"Update actions/checkout to {floor} or later",
 				Detail = $"Update the checkout step to `uses: actions/checkout@{floor}` (or a later major version).",
 				Data = data
-			}));
+			});
 	}
 
-	private RuleResult WorkflowNotFound(string ciWorkflowPath)
+	/// <inheritdoc />
+	protected override RuleResult WorkflowNotFound(string ciWorkflowPath)
 		=> Fail(
 			"CI workflow not found.",
 			new RuleAdvisory
