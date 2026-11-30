@@ -316,7 +316,7 @@ public partial class NavTreeDataProvider
 	/// <summary>
 	/// Returns a Font Awesome icon class for a rule based on its severity.
 	/// </summary>
-	private static string GetRuleIcon(AssessmentSeverity severity) => severity switch
+	internal static string GetRuleIcon(AssessmentSeverity severity) => severity switch
 	{
 		AssessmentSeverity.Critical => "fas fa-skull-crossbones text-danger",
 		AssessmentSeverity.Error => "fas fa-times-circle text-danger",
@@ -327,7 +327,7 @@ public partial class NavTreeDataProvider
 	/// <summary>
 	/// Returns the icon for an issue-hierarchy category, coloured by its highest severity.
 	/// </summary>
-	private static string GetIssueSeverityIcon(AssessmentSeverity severity) => severity switch
+	internal static string GetIssueSeverityIcon(AssessmentSeverity severity) => severity switch
 	{
 		AssessmentSeverity.Critical => "fas fa-layer-group text-danger",
 		AssessmentSeverity.Error => "fas fa-layer-group text-danger",

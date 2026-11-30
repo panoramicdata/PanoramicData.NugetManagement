@@ -17,7 +17,7 @@ public sealed partial class WorkExecutors
 		var fixOptions = BuildRuleFixOptions(fix);
 
 		using var sessionLog = OpenSessionLog(row.RepositoryFullName, ruleId);
-		fix.RecordedLogPath = sessionLog.Path;
+		fix.RecordSessionLog(sessionLog.Path);
 
 		var session = new AiFixSession(
 			new OllamaChatModel(client, ollama.Model!, ollama.ContextWindow, ollama.ToDirect()),
@@ -33,7 +33,7 @@ public sealed partial class WorkExecutors
 
 		var request = BuildRuleFixRequest(fix);
 
-		fix.RecordedRequest = request;
+		fix.RecordRequest(request);
 		LogSessionStart(sessionLog, request, ollama, fixOptions, writablePaths: fix.CoverageMode ? fix.TestFolders : null);
 
 		// Into the transcript before the first turn, so the pane reads in the order the model saw

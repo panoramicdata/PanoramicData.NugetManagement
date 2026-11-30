@@ -74,13 +74,13 @@ public sealed partial class WorkExecutors
 
 		// What the governance ledger needs once the session is over, gathered as it goes because the
 		// session's own variables are out of scope by the time it is recorded.
-		public AiFixRequest? RecordedRequest { get; set; }
+		public AiFixRequest? RecordedRequest { get; private set; }
 
 		public AiFixOutcome? RecordedOutcome { get; set; }
 
 		public AiFixToolbox? Toolbox { get; set; }
 
-		public string? RecordedLogPath { get; set; }
+		public string? RecordedLogPath { get; private set; }
 
 		public bool CoverageMode { get; set; }
 
@@ -97,11 +97,17 @@ public sealed partial class WorkExecutors
 
 		public DuplicationReport? DuplicationBefore { get; set; }
 
-		public bool RemotelyGraded { get; set; }
+		public bool RemotelyGraded { get; private set; }
 
 		public bool BuildWasBroken { get; set; }
 
 		public bool VerifyTests { get; set; }
+
+		public void RecordSessionLog(string? path) => RecordedLogPath = path;
+
+		public void RecordRequest(AiFixRequest request) => RecordedRequest = request;
+
+		public void RecordRemotelyGraded(bool remotelyGraded) => RemotelyGraded = remotelyGraded;
 
 		public IReadOnlySet<string> TestBaseline { get; set; } = new HashSet<string>();
 
