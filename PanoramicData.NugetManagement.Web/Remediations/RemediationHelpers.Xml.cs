@@ -246,10 +246,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot add PackageReference", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot add PackageReference.");
 			return;
 		}
 

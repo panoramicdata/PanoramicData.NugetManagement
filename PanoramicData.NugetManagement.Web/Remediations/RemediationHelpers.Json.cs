@@ -34,26 +34,39 @@ internal static partial class RemediationHelpers
 			return;
 		}
 
+		var removed = TryEditJson(fullPath, relativePath, result, onOutput, root =>
+		{
+			var target = FindObject(root, segments[..^1]);
+			return target is not null && target.Remove(segments[^1]);
+		});
+		if (removed)
+		{
+			applied.Add(relativePath);
+			Say(onOutput, $"✅ [{result.RuleId}] Removed {propertyPath} from {relativePath}");
+		}
+	}
+
+	/// <summary>
+	/// Reads a JSON object file, lets <paramref name="edit"/> change it, and writes it back indented
+	/// when the edit reports a change. Parse failures are reported, not thrown.
+	/// </summary>
+	/// <returns>True if the file was changed and written.</returns>
+	private static bool TryEditJson(string fullPath, string relativePath, RuleResult result, Action<string>? onOutput, Func<JsonObject, bool> edit)
+	{
 		try
 		{
-			if (!TryReadJsonObject(fullPath, relativePath, result, onOutput, out var root))
+			if (!TryReadJsonObject(fullPath, relativePath, result, onOutput, out var root) || !edit(root))
 			{
-				return;
-			}
-
-			var target = FindObject(root, segments[..^1]);
-			if (target is null || !target.Remove(segments[^1]))
-			{
-				return;
+				return false;
 			}
 
 			File.WriteAllText(fullPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-			applied.Add(relativePath);
-			Say(onOutput, $"✅ [{result.RuleId}] Removed {propertyPath} from {relativePath}");
+			return true;
 		}
 		catch (JsonException ex)
 		{
 			Say(onOutput, $"❌ [{result.RuleId}] Failed to parse {relativePath}: {ex.Message}");
+			return false;
 		}
 	}
 
@@ -196,35 +209,30 @@ internal static partial class RemediationHelpers
 			return;
 		}
 
-		try
+		var changed = TryEditJson(fullPath, relativePath, result, onOutput, root =>
 		{
-			if (!TryReadJsonObject(fullPath, relativePath, result, onOutput, out var root))
-			{
-				return;
-			}
-
 			var target = GetOrCreateObject(root, segments[..^1]);
 			var leaf = segments[^1];
 			if (AlreadySets(target, leaf, propertyValue))
 			{
 				Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} already sets {propertyPath} to {propertyValue} — skipping.");
-				return;
+				return false;
 			}
 
 			target[leaf] = CreateJsonValue(propertyValue, valueKind);
-
-			File.WriteAllText(fullPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-			if (!applied.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
-			{
-				applied.Add(relativePath);
-			}
-
-			Say(onOutput, $"✅ [{result.RuleId}] Set {propertyPath} to {propertyValue} in {relativePath}");
-		}
-		catch (JsonException ex)
+			return true;
+		});
+		if (!changed)
 		{
-			Say(onOutput, $"❌ [{result.RuleId}] Failed to parse {relativePath}: {ex.Message}");
+			return;
 		}
+
+		if (!applied.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
+		{
+			applied.Add(relativePath);
+		}
+
+		Say(onOutput, $"✅ [{result.RuleId}] Set {propertyPath} to {propertyValue} in {relativePath}");
 	}
 
 	/// <summary>
@@ -267,10 +275,8 @@ internal static partial class RemediationHelpers
 			return;
 		}
 
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot edit", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot edit.");
 			return;
 		}
 

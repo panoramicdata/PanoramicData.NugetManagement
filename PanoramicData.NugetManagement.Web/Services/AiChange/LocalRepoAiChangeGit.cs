@@ -38,8 +38,10 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 			: $"the clone holds {actual}, not {expectedIdentity}.";
 	}
 
-	/// <inheritdoc />
-	public async Task<string?> RefusalAsync(CancellationToken cancellationToken)
+	/// <summary>
+	/// Why the clone cannot be worked on yet: it is not the expected repository, or not on main.
+	/// </summary>
+	private async Task<string?> IdentityAndBranchRefusalAsync(CancellationToken cancellationToken)
 	{
 		if (await IdentityRefusalAsync(cancellationToken).ConfigureAwait(false) is { } identityProblem)
 		{
@@ -48,9 +50,15 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 
 		var (ok, branch) = await GitAsync(["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
 
-		if (!ok || branch.Trim() != "main")
+		return !ok || branch.Trim() != "main" ? $"the clone is on '{branch.Trim()}', not main." : null;
+	}
+
+	/// <inheritdoc />
+	public async Task<string?> RefusalAsync(CancellationToken cancellationToken)
+	{
+		if (await IdentityAndBranchRefusalAsync(cancellationToken).ConfigureAwait(false) is { } startProblem)
 		{
-			return $"the clone is on '{branch.Trim()}', not main.";
+			return startProblem;
 		}
 
 		var (statusOk, status) = await GitAsync(["status", "--porcelain"], cancellationToken).ConfigureAwait(false);
@@ -60,7 +68,7 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 			return "the clone has uncommitted changes.";
 		}
 
-		(ok, var output) = await LocalRepoService
+		var (ok, output) = await LocalRepoService
 			.RunNetworkGitWithRetryAsync(clonePath, ["pull", "--ff-only"], null, cancellationToken)
 			.ConfigureAwait(false);
 
@@ -70,16 +78,9 @@ public sealed class LocalRepoAiChangeGit(string clonePath, string? expectedIdent
 	/// <inheritdoc />
 	public async Task<string?> DeliverRefusalAsync(IReadOnlySet<string> ownedPaths, CancellationToken cancellationToken)
 	{
-		if (await IdentityRefusalAsync(cancellationToken).ConfigureAwait(false) is { } identityProblem)
+		if (await IdentityAndBranchRefusalAsync(cancellationToken).ConfigureAwait(false) is { } startProblem)
 		{
-			return identityProblem;
-		}
-
-		var (ok, branch) = await GitAsync(["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
-
-		if (!ok || branch.Trim() != "main")
-		{
-			return $"the clone is on '{branch.Trim()}', not main.";
+			return startProblem;
 		}
 
 		// -uall lists the files inside an untracked folder, so one stray file cannot hide behind a folder

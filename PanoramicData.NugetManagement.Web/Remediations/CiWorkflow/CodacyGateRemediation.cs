@@ -33,7 +33,7 @@ public sealed class CodacyGateRemediation : IRemediation
 			return;
 		}
 
-		var fullPath = ResolveInside(localPath, workflowFile);
+		var fullPath = CodacyWorkflowClonePath.ExistingInsideClone(localPath, workflowFile);
 		if (fullPath is null)
 		{
 			onOutput?.Invoke($"⏭️ [CI-19] {workflowFile} is not a file in this repository — skipping.");
@@ -67,19 +67,6 @@ public sealed class CodacyGateRemediation : IRemediation
 
 		edited = result;
 		return true;
-	}
-
-	/// <summary>
-	/// The file's full path when it is an existing file inside the clone. The path comes from advisory
-	/// data, so it must never leave the clone.
-	/// </summary>
-	private static string? ResolveInside(string localPath, string relativePath)
-	{
-		var root = Path.GetFullPath(localPath);
-		var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
-		return fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(fullPath)
-			? fullPath
-			: null;
 	}
 
 	private static bool TryDecode(byte[] bytes, bool hasBom, out string text)

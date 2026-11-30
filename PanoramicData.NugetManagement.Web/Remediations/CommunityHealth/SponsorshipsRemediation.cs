@@ -24,10 +24,7 @@ public sealed partial class SponsorshipsRemediation : IRemediation
 	/// Initializes a new instance of the <see cref="SponsorshipsRemediation"/> class.
 	/// </summary>
 	public SponsorshipsRemediation()
-		: this((workingDirectory, arguments) => LocalRepoService
-			.RunCommandAsync(workingDirectory, "gh", arguments, CancellationToken.None)
-			.GetAwaiter()
-			.GetResult())
+		: this(CommunityHealthRepositoryAdvisory.RunGh)
 	{
 	}
 
@@ -43,12 +40,12 @@ public sealed partial class SponsorshipsRemediation : IRemediation
 
 	/// <inheritdoc />
 	public bool CanRemediate(RuleResult result)
-		=> !result.Passed && result.Advisory is not null && TryGetRepository(result) is not null;
+		=> CommunityHealthRepositoryAdvisory.CanRemediate(result);
 
 	/// <inheritdoc />
 	public void Apply(string localPath, RuleResult result, List<string> applied, Action<string>? onOutput)
 	{
-		var repository = TryGetRepository(result);
+		var repository = CommunityHealthRepositoryAdvisory.TryGetRepository(result);
 		if (repository is null)
 		{
 			onOutput?.Invoke("❌ [COM-06] The advisory names no valid owner/name repository, so there is nothing to enable.");
@@ -91,21 +88,7 @@ public sealed partial class SponsorshipsRemediation : IRemediation
 	}
 
 	private static string Describe(string output)
-		=> string.IsNullOrWhiteSpace(output) ? "no error output was captured" : output.Trim();
-
-	/// <summary>
-	/// The repository the advisory names, or null unless it is a plain owner/name. The value ends up in a
-	/// command line, so anything else is refused rather than escaped.
-	/// </summary>
-	private static string? TryGetRepository(RuleResult result)
-		=> result.Advisory?.Data.TryGetValue("repository", out var value) == true
-			&& value is string repository
-			&& OwnerNamePattern().IsMatch(repository)
-				? repository
-				: null;
-
-	[GeneratedRegex(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
-	private static partial Regex OwnerNamePattern();
+		=> CommunityHealthRepositoryAdvisory.Describe(output);
 
 	[GeneratedRegex(@"^[A-Za-z0-9_=-]+$")]
 	private static partial Regex NodeIdPattern();

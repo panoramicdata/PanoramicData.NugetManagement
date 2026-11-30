@@ -395,14 +395,9 @@ public sealed class AiFixToolbox(
 	/// </remarks>
 	private async Task<AiToolResult> ReplaceInFileAsync(AiToolCall call, CancellationToken cancellationToken)
 	{
-		if (!TryResolve(call, out var relativePath, out var fullPath, out var refusal))
+		if (!TryResolveWritable(call, out var relativePath, out var fullPath, out var refusal))
 		{
 			return refusal;
-		}
-
-		if (RefuseUnwritable(relativePath) is { } refused)
-		{
-			return refused;
 		}
 
 		if (CheckReplaceArguments(call, relativePath, fullPath) is { } invalid)
@@ -481,14 +476,9 @@ public sealed class AiFixToolbox(
 
 	private async Task<AiToolResult> WriteFileAsync(AiToolCall call, CancellationToken cancellationToken)
 	{
-		if (!TryResolve(call, out var relativePath, out var fullPath, out var refusal))
+		if (!TryResolveWritable(call, out var relativePath, out var fullPath, out var refusal))
 		{
 			return refusal;
-		}
-
-		if (RefuseUnwritable(relativePath) is { } refused)
-		{
-			return refused;
 		}
 
 		if (!call.Arguments.TryGetValue("content", out var content))
@@ -527,14 +517,9 @@ public sealed class AiFixToolbox(
 			return Error("restore_file is not available for this repository.");
 		}
 
-		if (!TryResolve(call, out var relativePath, out var fullPath, out var refusal))
+		if (!TryResolveWritable(call, out var relativePath, out var fullPath, out var refusal))
 		{
 			return refusal;
-		}
-
-		if (RefuseUnwritable(relativePath) is { } refused)
-		{
-			return refused;
 		}
 
 		Remember(relativePath, fullPath);
@@ -632,6 +617,30 @@ public sealed class AiFixToolbox(
 		fullPath = candidate;
 		refusal = new AiToolResult(string.Empty);
 		return true;
+	}
+
+	/// <summary>
+	/// Resolves the call's <c>path</c> argument as <see cref="TryResolve"/> does, and also refuses a
+	/// path this session may not write.
+	/// </summary>
+	private bool TryResolveWritable(
+		AiToolCall call,
+		out string relativePath,
+		out string fullPath,
+		out AiToolResult refusal)
+	{
+		if (!TryResolve(call, out relativePath, out fullPath, out refusal))
+		{
+			return false;
+		}
+
+		if (RefuseUnwritable(relativePath) is not { } refused)
+		{
+			return true;
+		}
+
+		refusal = refused;
+		return false;
 	}
 
 	private static AiToolResult Error(string message) => new(message, IsError: true);

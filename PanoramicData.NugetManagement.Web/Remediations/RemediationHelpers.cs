@@ -47,10 +47,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "skipping", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — skipping.");
 			return;
 		}
 
@@ -70,10 +68,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot append", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot append.");
 			return;
 		}
 
@@ -107,10 +103,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot prepend", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot prepend.");
 			return;
 		}
 
@@ -157,10 +151,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot replace", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot replace.");
 			return;
 		}
 
@@ -179,6 +171,28 @@ internal static partial class RemediationHelpers
 
 	/// <summary>Passes a progress line to the callback, when there is one.</summary>
 	internal static void Say(Action<string>? onOutput, string message) => onOutput?.Invoke(message);
+
+	/// <summary>
+	/// Resolves a repository-relative path and reports whether the file exists, saying why the
+	/// remediation cannot proceed when it does not.
+	/// </summary>
+	private static bool TryResolveExisting(
+		string localPath,
+		string relativePath,
+		RuleResult result,
+		Action<string>? onOutput,
+		string consequence,
+		out string fullPath)
+	{
+		fullPath = ResolvePath(localPath, relativePath);
+		if (File.Exists(fullPath))
+		{
+			return true;
+		}
+
+		Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — {consequence}.");
+		return false;
+	}
 
 	/// <summary>
 	/// Resolves a relative path to a full path under the local repo root.
@@ -210,10 +224,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot add items", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot add items.");
 			return;
 		}
 
