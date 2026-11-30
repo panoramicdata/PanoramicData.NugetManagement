@@ -1,5 +1,5 @@
-using System.Text.RegularExpressions;
 using PanoramicData.NugetManagement.Models;
+using PanoramicData.NugetManagement.Web.Remediations.CommunityHealth;
 using PanoramicData.NugetManagement.Web.Services;
 
 namespace PanoramicData.NugetManagement.Web.Remediations.RepositoryHygiene;
@@ -12,7 +12,7 @@ namespace PanoramicData.NugetManagement.Web.Remediations.RepositoryHygiene;
 /// retargets open pull requests; nothing is pushed, so branch protection on main is no obstacle. The
 /// clone is brought into line afterwards. Success is recorded only when GitHub accepted the rename.
 /// </remarks>
-public sealed partial class DefaultBranchMainRemediation : IRemediation
+public sealed class DefaultBranchMainRemediation : IRemediation
 {
 	private readonly Func<string, string, IReadOnlyList<string>, (int ExitCode, string Output)> _run;
 
@@ -99,19 +99,8 @@ public sealed partial class DefaultBranchMainRemediation : IRemediation
 		RemediationHelpers.Say(onOutput, "✅ [REPO-06] The clone now tracks origin/main.");
 	}
 
-	/// <summary>
-	/// The repository the advisory names, or null unless it is a plain owner/name. The value ends up in a
-	/// command line, so anything else is refused rather than escaped.
-	/// </summary>
 	private static string? TryGetRepository(RuleResult result)
-		=> result.Advisory?.Data.TryGetValue("repo_full_name", out var value) == true
-			&& value is string repository
-			&& OwnerNamePattern().IsMatch(repository)
-				? repository
-				: null;
-
-	[GeneratedRegex(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
-	private static partial Regex OwnerNamePattern();
+		=> CommunityHealthRepositoryAdvisory.TryGetRepository(result, "repo_full_name");
 
 	private static string TrimOutput(string output)
 	{

@@ -45,10 +45,9 @@ public sealed partial class SponsorshipsRemediation : IRemediation
 	/// <inheritdoc />
 	public void Apply(string localPath, RuleResult result, List<string> applied, Action<string>? onOutput)
 	{
-		var repository = CommunityHealthRepositoryAdvisory.TryGetRepository(result);
+		var repository = CommunityHealthRepositoryAdvisory.RequireRepository(result, onOutput, "❌ [COM-06] The advisory names no valid owner/name repository, so there is nothing to enable.");
 		if (repository is null)
 		{
-			onOutput?.Invoke("❌ [COM-06] The advisory names no valid owner/name repository, so there is nothing to enable.");
 			return;
 		}
 

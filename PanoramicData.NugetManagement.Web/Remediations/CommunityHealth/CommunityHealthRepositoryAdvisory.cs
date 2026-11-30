@@ -25,12 +25,24 @@ internal static partial class CommunityHealthRepositoryAdvisory
 	/// The repository the advisory names, or null unless it is a plain owner/name. The value ends up in a
 	/// command line, so anything else is refused rather than escaped.
 	/// </summary>
-	public static string? TryGetRepository(RuleResult result)
-		=> result.Advisory?.Data.TryGetValue("repository", out var value) == true
+	public static string? TryGetRepository(RuleResult result, string key = "repository")
+		=> result.Advisory?.Data.TryGetValue(key, out var value) == true
 			&& value is string repository
 			&& OwnerNamePattern().IsMatch(repository)
 				? repository
 				: null;
+
+	/// <summary>The repository the advisory names, or null after reporting <paramref name="missingMessage"/>.</summary>
+	public static string? RequireRepository(RuleResult result, Action<string>? onOutput, string missingMessage)
+	{
+		var repository = TryGetRepository(result);
+		if (repository is null)
+		{
+			onOutput?.Invoke(missingMessage);
+		}
+
+		return repository;
+	}
 
 	/// <summary>The command output, or a note that none was captured.</summary>
 	public static string Describe(string output)
