@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Remediations.CommunityHealth;
 
@@ -23,7 +22,7 @@ namespace PanoramicData.NugetManagement.Web.Remediations.RepositoryHygiene;
 /// without that right is refused.
 /// </para>
 /// </remarks>
-public sealed partial class DefaultBranchProtectionRemediation : IRemediation
+public sealed partial class DefaultBranchProtectionRemediation : RepositorySettingRemediation
 {
 	private const string Tag = "[REPO-07]";
 	private const string ProtectedValue = "org_ruleset";
@@ -34,13 +33,11 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 	/// <summary>The checks the organisation's required-check rulesets know, in the order they are preferred.</summary>
 	private static readonly string[] _allowedRequiredChecks = ["build", "unit", "scan", "Static guards"];
 
-	private readonly Func<string, IReadOnlyList<string>, (int ExitCode, string Output)> _runGh;
-
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DefaultBranchProtectionRemediation"/> class.
 	/// </summary>
 	public DefaultBranchProtectionRemediation()
-		: this(CommunityHealthRepositoryAdvisory.RunGh)
+		: base(CommunityHealthRepositoryAdvisory.RunGh)
 	{
 	}
 
@@ -49,24 +46,19 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 	/// </summary>
 	/// <param name="runGh">Runs <c>gh</c> in a working directory with the given arguments.</param>
 	internal DefaultBranchProtectionRemediation(Func<string, IReadOnlyList<string>, (int ExitCode, string Output)> runGh)
-		=> _runGh = runGh;
-
-	/// <inheritdoc />
-	public string RuleId => "REPO-07";
-
-	/// <inheritdoc />
-	public bool CanRemediate(RuleResult result)
-		=> CommunityHealthRepositoryAdvisory.CanRemediate(result);
-
-	/// <inheritdoc />
-	public void Apply(string localPath, RuleResult result, List<string> applied, Action<string>? onOutput)
+		: base(runGh)
 	{
-		var repository = CommunityHealthRepositoryAdvisory.RequireRepository(result, onOutput, $"❌ {Tag} The advisory names no valid owner/name repository, so nothing was protected.");
-		if (repository is null)
-		{
-			return;
-		}
+	}
 
+	/// <inheritdoc />
+	public override string RuleId => "REPO-07";
+
+	/// <inheritdoc />
+	protected override string NoRepositoryMessage => $"❌ {Tag} The advisory names no valid owner/name repository, so nothing was protected.";
+
+	/// <inheritdoc />
+	protected override bool TryEnable(string localPath, string repository, Action<string>? onOutput)
+	{
 		onOutput?.Invoke($"⚠️ {Tag} {repository} becomes PR-only now: main will take changes only through a pull request, and anything that pushes straight to main (bots, release scripts) will be refused.");
 
 		EnableMergeSettings(localPath, repository, onOutput);
@@ -74,12 +66,15 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 
 		// The read-back, not the write's exit code, decides success: a refused write leaves it unset.
 		SetProperty(localPath, repository, RepositoryContextBuilder.MainProtectionPropertyName, ProtectedValue, onOutput);
-		if (IsProtected(localPath, repository, onOutput))
-		{
-			applied.Add($"(main_protection:{repository})");
-			onOutput?.Invoke($"✅ {Tag} Set main_protection={ProtectedValue} for {repository}; the organisation rulesets now protect its default branch.");
-		}
+		return IsProtected(localPath, repository, onOutput);
 	}
+
+	/// <inheritdoc />
+	protected override string AppliedEntry(string repository) => $"(main_protection:{repository})";
+
+	/// <inheritdoc />
+	protected override string SuccessMessage(string repository)
+		=> $"✅ {Tag} Set main_protection={ProtectedValue} for {repository}; the organisation rulesets now protect its default branch.";
 
 	/// <summary>
 	/// The check to require, chosen from <paramref name="reportedNames"/>: the first of the organisation's
@@ -93,7 +88,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 
 	private void EnableMergeSettings(string localPath, string repository, Action<string>? onOutput)
 	{
-		var (exitCode, output) = _runGh(localPath,
+		var (exitCode, output) = RunGh(localPath,
 			["api", "-X", "PATCH", $"repos/{repository}", "-F", "allow_auto_merge=true", "-F", "delete_branch_on_merge=true"]);
 
 		if (exitCode == 0
@@ -129,7 +124,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 	/// <summary>The names of the GitHub Actions check runs on the head commits of recent pull requests.</summary>
 	private List<string> ReadPullRequestCheckNames(string localPath, string repository)
 	{
-		var (exitCode, output) = _runGh(localPath,
+		var (exitCode, output) = RunGh(localPath,
 			["api", $"repos/{repository}/pulls?state=all&sort=updated&direction=desc&per_page={PullRequestsInspected}", "--jq", ".[].head.sha"]);
 
 		return exitCode != 0
@@ -142,7 +137,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 
 	private IEnumerable<string> ReadCheckRunNames(string localPath, string repository, string sha)
 	{
-		var (exitCode, output) = _runGh(localPath,
+		var (exitCode, output) = RunGh(localPath,
 			["api", $"repos/{repository}/commits/{sha}/check-runs?app_id={GitHubActionsAppId}&per_page=100", "--jq", ".check_runs[].name"]);
 
 		return exitCode == 0 ? SplitLines(output) : [];
@@ -150,7 +145,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 
 	private void SetProperty(string localPath, string repository, string propertyName, string value, Action<string>? onOutput)
 	{
-		var (exitCode, output) = _runGh(localPath,
+		var (exitCode, output) = RunGh(localPath,
 		[
 			"api", "-X", "PATCH", $"repos/{repository}/properties/values",
 			"-f", $"properties[][property_name]={propertyName}",
@@ -180,7 +175,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 
 	private string ReadProperties(string localPath, string repository)
 	{
-		var (exitCode, output) = _runGh(localPath, ["api", $"repos/{repository}/properties/values"]);
+		var (exitCode, output) = RunGh(localPath, ["api", $"repos/{repository}/properties/values"]);
 		return exitCode == 0 ? output : string.Empty;
 	}
 
