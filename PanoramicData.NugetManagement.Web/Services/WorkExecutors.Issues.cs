@@ -205,7 +205,7 @@ public sealed partial class WorkExecutors
 			return;
 		}
 
-		var (row, issueNumber, ollama) = target;
+		var (row, issueNumber, _) = target;
 
 		if (row.LocalPath is null || !row.IsClonedLocally)
 		{
