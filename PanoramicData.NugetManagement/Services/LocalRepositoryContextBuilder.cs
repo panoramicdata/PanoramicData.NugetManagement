@@ -127,7 +127,9 @@ public class LocalRepositoryContextBuilder
 			LineCoveragePercent = facts.LineCoveragePercent,
 			PrivateVulnerabilityReportingEnabled = facts.PrivateVulnerabilityReportingEnabled,
 			SponsorshipsEnabled = facts.SponsorshipsEnabled,
-			IsPrivateRepository = facts.IsPrivateRepository
+			IsPrivateRepository = facts.IsPrivateRepository,
+			MainProtection = facts.MainProtection,
+			IsArchivedOrFork = facts.IsArchivedOrFork
 		};
 	}
 

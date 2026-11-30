@@ -50,12 +50,22 @@ public partial class DashboardService
 		return repoOptions;
 	}
 
-	private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _privateRepositories = new(StringComparer.OrdinalIgnoreCase);
+	/// <summary>What the repository resource says about a repository that the rules need, read once.</summary>
+	private sealed record RepositoryFlags(bool IsPrivate, bool IsArchivedOrFork);
+
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, RepositoryFlags> _repositoryFlags = new(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>Whether a repository is private, or null when GitHub cannot say; asked once per repository per run.</summary>
 	private static async Task<bool?> ResolveIsPrivateAsync(IGitHubClient? github, string repositoryFullName)
+		=> (await ResolveRepositoryFlagsAsync(github, repositoryFullName).ConfigureAwait(false))?.IsPrivate;
+
+	/// <summary>Whether a repository is archived or a fork, or null when GitHub cannot say; shares the read with <see cref="ResolveIsPrivateAsync"/>.</summary>
+	private static async Task<bool?> ResolveIsArchivedOrForkAsync(IGitHubClient? github, string repositoryFullName)
+		=> (await ResolveRepositoryFlagsAsync(github, repositoryFullName).ConfigureAwait(false))?.IsArchivedOrFork;
+
+	private static async Task<RepositoryFlags?> ResolveRepositoryFlagsAsync(IGitHubClient? github, string repositoryFullName)
 	{
-		if (_privateRepositories.TryGetValue(repositoryFullName, out var known))
+		if (_repositoryFlags.TryGetValue(repositoryFullName, out var known))
 		{
 			return known;
 		}
@@ -69,13 +79,23 @@ public partial class DashboardService
 		try
 		{
 			var repository = await github.Repository.Get(parts[0], parts[1]).ConfigureAwait(false);
-			_privateRepositories[repositoryFullName] = repository.Private;
-			return repository.Private;
+			var flags = new RepositoryFlags(repository.Private, repository.Archived || repository.Fork);
+			_repositoryFlags[repositoryFullName] = flags;
+			return flags;
 		}
 		catch (Exception ex) when (ex is ApiException or HttpRequestException)
 		{
 			return null;
 		}
+	}
+
+	/// <summary>The repository's main_protection custom property value: empty when unset, null when unknown.</summary>
+	private static async Task<string?> ResolveMainProtectionAsync(IGitHubClient? github, string repositoryFullName)
+	{
+		var parts = repositoryFullName.Split('/');
+		return github is null || parts.Length != 2
+			? null
+			: await RepositoryContextBuilder.ResolveMainProtectionAsync(github, parts[0], parts[1]).ConfigureAwait(false);
 	}
 
 	/// <summary>Whether private vulnerability reporting is on for a repository, or null when unknown.</summary>
@@ -157,7 +177,9 @@ public partial class DashboardService
 						LineCoveragePercent = await ResolveLineCoverageAsync(row.RepositoryFullName, repoOptions, "main", cancellationToken).ConfigureAwait(false),
 						PrivateVulnerabilityReportingEnabled = await ResolvePrivateVulnerabilityReportingAsync(github, row.RepositoryFullName).ConfigureAwait(false),
 						SponsorshipsEnabled = await ResolveSponsorshipsEnabledAsync(github, row.RepositoryFullName).ConfigureAwait(false),
-						IsPrivateRepository = await ResolveIsPrivateAsync(github, row.RepositoryFullName).ConfigureAwait(false)
+						IsPrivateRepository = await ResolveIsPrivateAsync(github, row.RepositoryFullName).ConfigureAwait(false),
+						MainProtection = await ResolveMainProtectionAsync(github, row.RepositoryFullName).ConfigureAwait(false),
+						IsArchivedOrFork = await ResolveIsArchivedOrForkAsync(github, row.RepositoryFullName).ConfigureAwait(false)
 					});
 		}
 

@@ -249,7 +249,9 @@ public partial class DashboardService
 				LineCoveragePercent = await ResolveLineCoverageAsync(row.RepositoryFullName!, repoOptions, defaultBranch, cancellationToken).ConfigureAwait(false),
 				PrivateVulnerabilityReportingEnabled = await ResolvePrivateVulnerabilityReportingAsync(github, row.RepositoryFullName!).ConfigureAwait(false),
 				SponsorshipsEnabled = await ResolveSponsorshipsEnabledAsync(github, row.RepositoryFullName!).ConfigureAwait(false),
-				IsPrivateRepository = await ResolveIsPrivateAsync(github, row.RepositoryFullName!).ConfigureAwait(false)
+				IsPrivateRepository = await ResolveIsPrivateAsync(github, row.RepositoryFullName!).ConfigureAwait(false),
+				MainProtection = await ResolveMainProtectionAsync(github, row.RepositoryFullName!).ConfigureAwait(false),
+				IsArchivedOrFork = await ResolveIsArchivedOrForkAsync(github, row.RepositoryFullName!).ConfigureAwait(false)
 			});
 	}
 
