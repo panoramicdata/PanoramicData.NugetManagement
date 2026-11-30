@@ -16,10 +16,16 @@ public abstract class B2NavTreeTestBase(ITestOutputHelper output) : TestWithOutp
 	/// <summary>
 	/// A provider over the given rows, with the optional unmanaged packages and work lanes.
 	/// </summary>
+	protected NavTreeDataProvider CreateProvider(List<RepositoryDashboardRow> rows)
+		=> CreateProvider(rows, null, null);
+
+	/// <summary>
+	/// A provider over the given rows, with unmanaged packages and work lanes.
+	/// </summary>
 	protected NavTreeDataProvider CreateProvider(
 		List<RepositoryDashboardRow> rows,
-		List<UngovernedPackage>? ungoverned = null,
-		WorkLaneService? lanes = null)
+		List<UngovernedPackage>? ungoverned,
+		WorkLaneService? lanes)
 	{
 		Directory.CreateDirectory(_directory);
 		var cache = new DashboardCacheService(
@@ -43,8 +49,14 @@ public abstract class B2NavTreeTestBase(ITestOutputHelper output) : TestWithOutp
 	/// <summary>
 	/// The whole navigation tree over the given rows.
 	/// </summary>
-	protected List<NavItem> BuildNavItems(List<RepositoryDashboardRow> rows, List<UngovernedPackage>? ungoverned = null)
-		=> CreateProvider(rows, ungoverned).BuildNavItems();
+	protected List<NavItem> BuildNavItems(List<RepositoryDashboardRow> rows)
+		=> CreateProvider(rows).BuildNavItems();
+
+	/// <summary>
+	/// The whole navigation tree over the given rows and unmanaged packages.
+	/// </summary>
+	protected List<NavItem> BuildNavItems(List<RepositoryDashboardRow> rows, List<UngovernedPackage> ungoverned)
+		=> CreateProvider(rows, ungoverned, null).BuildNavItems();
 
 	/// <inheritdoc />
 	public void Dispose()

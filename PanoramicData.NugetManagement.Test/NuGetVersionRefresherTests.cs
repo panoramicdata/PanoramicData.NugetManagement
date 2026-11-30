@@ -27,7 +27,7 @@ public class NuGetVersionRefresherTests(ITestOutputHelper output) : TestWithOutp
 	[Fact]
 	public async Task ShouldReportHowManyPackagesActuallyChanged()
 	{
-		var (cache, refresher) = CacheAndRefresherReturning("3.0.43");
+		var (_, refresher) = CacheAndRefresherReturning("3.0.43");
 
 		await refresher.RefreshAsync(["Codacy.Api"], TestContext.Current.CancellationToken);
 

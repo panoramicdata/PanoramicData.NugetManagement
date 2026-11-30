@@ -51,22 +51,25 @@ internal static class B2GitTestSupport
 	/// </summary>
 	public static void CreateClone(string root, string owner, string name)
 	{
-		var clone = Path.Combine(root, owner, name);
-		var origin = Path.Combine(clone, owner, name);
+		var clone = Path.Combine(root, Path.GetFileName(owner), Path.GetFileName(name));
+		var origin = Path.Combine(clone, Path.GetFileName(owner), Path.GetFileName(name));
 		Directory.CreateDirectory(clone);
-		Git(clone, "init", "-q", "-b", "main");
-		Git(clone, "config", "core.autocrlf", "false");
-		Git(clone, "config", "user.name", "Test");
-		Git(clone, "config", "user.email", "test@example.com");
+		RunAll(clone, ["init", "-q", "-b", "main"], ["config", "core.autocrlf", "false"], ["config", "user.name", "Test"], ["config", "user.email", "test@example.com"]);
 		File.WriteAllText(Path.Combine(clone, "README.md"), "seed\n");
-		Git(clone, "add", "-A");
-		Git(clone, "commit", "-q", "-m", "first");
+		RunAll(clone, ["add", "-A"], ["commit", "-q", "-m", "first"]);
 
 		Directory.CreateDirectory(origin);
 		Git(origin, "init", "-q", "--bare", "-b", "main");
 		File.AppendAllText(Path.Combine(clone, ".git", "info", "exclude"), $"{owner}/\n");
-		Git(clone, "remote", "add", "origin", $"{owner}/{name}");
-		Git(clone, "push", "-q", "-u", "origin", "main");
+		RunAll(clone, ["remote", "add", "origin", $"{owner}/{name}"], ["push", "-q", "-u", "origin", "main"]);
+	}
+
+	private static void RunAll(string workingDirectory, params string[][] commands)
+	{
+		foreach (var arguments in commands)
+		{
+			Git(workingDirectory, arguments);
+		}
 	}
 
 	public static void DeleteTree(string root)

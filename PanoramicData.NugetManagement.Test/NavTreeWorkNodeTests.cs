@@ -430,6 +430,6 @@ public class NavTreeWorkNodeTests(ITestOutputHelper output) : B2NavTreeTestBase(
 			}
 		};
 
-		return CreateProvider(rows, lanes: lanes);
+		return CreateProvider(rows, null, lanes);
 	}
 }
