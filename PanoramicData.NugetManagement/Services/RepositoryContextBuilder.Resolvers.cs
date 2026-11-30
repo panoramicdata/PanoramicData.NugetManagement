@@ -46,6 +46,79 @@ public partial class RepositoryContextBuilder
 	public static bool? ParseSponsorshipsEnabled(string? json)
 		=> ReadJsonBoolean(json, "data", "repository", "hasSponsorshipsEnabled");
 
+	/// <summary>The organisation custom property that puts a repository's default branch under the PR-only rulesets.</summary>
+	public const string MainProtectionPropertyName = "main_protection";
+
+	/// <summary>
+	/// The repository's <c>main_protection</c> custom property value: the empty string when it has none,
+	/// or null when GitHub would not say.
+	/// </summary>
+	/// <remarks>
+	/// Any failure becomes null rather than empty: an unreadable property reported as "unset" would tell
+	/// the fixer to make a repository PR-only that may already be protected.
+	/// </remarks>
+	public static async Task<string?> ResolveMainProtectionAsync(
+		IGitHubClient github,
+		string owner,
+		string repositoryName)
+	{
+		try
+		{
+			var values = await github.Repository.CustomProperty
+				.GetAll(owner, repositoryName)
+				.ConfigureAwait(false);
+
+			return values
+				.FirstOrDefault(value => value.PropertyName == MainProtectionPropertyName)?
+				.Value ?? string.Empty;
+		}
+		catch (Exception ex) when (ex is ApiException or HttpRequestException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// A custom property's value from the <c>[{property_name, value}]</c> array GitHub returns for a
+	/// repository: the empty string when the property is absent or has no value, or null when the
+	/// document is not that array.
+	/// </summary>
+	public static string? ParseCustomPropertyValue(string? json, string propertyName)
+	{
+		if (string.IsNullOrWhiteSpace(json))
+		{
+			return null;
+		}
+
+		try
+		{
+			using var document = JsonDocument.Parse(json);
+			return document.RootElement.ValueKind == JsonValueKind.Array
+				? FindCustomPropertyValue(document.RootElement, propertyName)
+				: null;
+		}
+		catch (JsonException)
+		{
+			return null;
+		}
+	}
+
+	private static string FindCustomPropertyValue(JsonElement values, string propertyName)
+	{
+		var entry = values.EnumerateArray().FirstOrDefault(candidate => IsCustomProperty(candidate, propertyName));
+		return entry.ValueKind == JsonValueKind.Object
+			&& entry.TryGetProperty("value", out var value)
+			&& value.ValueKind == JsonValueKind.String
+				? value.GetString()!
+				: string.Empty;
+	}
+
+	private static bool IsCustomProperty(JsonElement entry, string propertyName)
+		=> entry.ValueKind == JsonValueKind.Object
+			&& entry.TryGetProperty("property_name", out var name)
+			&& name.ValueKind == JsonValueKind.String
+			&& name.GetString() == propertyName;
+
 	/// <summary>
 	/// The boolean at a path of object properties in a JSON document, or null when the document is not
 	/// JSON or any step is missing or of another kind.

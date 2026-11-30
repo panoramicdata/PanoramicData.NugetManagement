@@ -139,6 +139,18 @@ public partial class RepositoryContext
 	public bool? IsPrivateRepository { get; init; }
 
 	/// <summary>
+	/// The value of the organisation custom property <c>main_protection</c>, which puts the default branch
+	/// under the PR-only rulesets. The empty string when the repository has none set; null when it could
+	/// not be read. Null is an unanswered question, never "unprotected".
+	/// </summary>
+	public string? MainProtection { get; init; }
+
+	/// <summary>
+	/// Whether the repository is archived or a fork, or null when GitHub could not be asked.
+	/// </summary>
+	public bool? IsArchivedOrFork { get; init; }
+
+	/// <summary>
 	/// Measured line coverage as a percentage, or null when this repository's tests have not been run
 	/// with coverage collection.
 	/// </summary>

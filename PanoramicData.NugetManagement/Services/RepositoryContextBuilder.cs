@@ -122,7 +122,9 @@ public partial class RepositoryContextBuilder : IDisposable
 			LineCoveragePercent = lineCoveragePercent,
 			PrivateVulnerabilityReportingEnabled = await ResolvePrivateVulnerabilityReportingAsync(_github, owner, repoName).ConfigureAwait(false),
 			SponsorshipsEnabled = await ResolveSponsorshipsEnabledAsync(_github, owner, repoName).ConfigureAwait(false),
-			IsPrivateRepository = repository.Private
+			IsPrivateRepository = repository.Private,
+			MainProtection = await ResolveMainProtectionAsync(_github, owner, repoName).ConfigureAwait(false),
+			IsArchivedOrFork = repository.Archived || repository.Fork
 		};
 	}
 
