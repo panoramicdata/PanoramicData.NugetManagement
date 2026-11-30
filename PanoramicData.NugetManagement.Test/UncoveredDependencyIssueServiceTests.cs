@@ -59,9 +59,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	{
 		var write = new B3RecordingWriteApi();
 
-		await Service()
-			.ReportAsync(new B3FakeReadApi(), write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
-			.ConfigureAwait(true);
+		await Report(new B3FakeReadApi(), write, Sighting()).ConfigureAwait(true);
 
 		var created = write.Created.Should().ContainSingle().Subject;
 		created.Repository.Should().Be(_targetRepository);
@@ -77,14 +75,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 		var write = new B3RecordingWriteApi();
 		var read = new B3FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
 
-		await Service()
-			.ReportAsync(
-				read,
-				write,
-				_codeQl,
-				[Sighting("panoramicdata/Highlight.Api", 11)],
-				TestContext.Current.CancellationToken)
-			.ConfigureAwait(true);
+		await Report(read, write, Sighting("panoramicdata/Highlight.Api", 11)).ConfigureAwait(true);
 
 		write.Created.Should().BeEmpty("the gap is one issue, however many repositories hit it");
 		var update = write.BodyUpdates.Should().ContainSingle().Subject;
@@ -99,9 +90,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 		var write = new B3RecordingWriteApi();
 		var read = new B3FakeReadApi(ExistingIssue(42, await BodyOf(Sighting()).ConfigureAwait(true)));
 
-		await Service()
-			.ReportAsync(read, write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
-			.ConfigureAwait(true);
+		await Report(read, write, Sighting()).ConfigureAwait(true);
 
 		write.Created.Should().BeEmpty();
 		write.BodyUpdates.Should().BeEmpty("re-running triage must not churn the issue");
@@ -113,9 +102,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 		var write = new B3RecordingWriteApi();
 		var read = new B3FakeReadApi(ExistingIssue(7, "Something else entirely, with no marker."));
 
-		await Service()
-			.ReportAsync(read, write, _codeQl, [Sighting()], TestContext.Current.CancellationToken)
-			.ConfigureAwait(true);
+		await Report(read, write, Sighting()).ConfigureAwait(true);
 
 		write.Created.Should().ContainSingle();
 	}
@@ -125,9 +112,7 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 	{
 		var write = new B3RecordingWriteApi();
 
-		await Service()
-			.ReportAsync(new B3FakeReadApi(), write, _codeQl, [], TestContext.Current.CancellationToken)
-			.ConfigureAwait(true);
+		await Report(new B3FakeReadApi(), write).ConfigureAwait(true);
 
 		write.Created.Should().BeEmpty();
 	}
@@ -158,6 +143,10 @@ public class UncoveredDependencyIssueServiceTests(ITestOutputHelper output) : Te
 		write.BodyUpdates[^1].Body.Should().Contain("panoramicdata/Repo0")
 			.And.Contain("panoramicdata/Repo7", "every lane's evidence survives to the final body");
 	}
+
+	/// <summary>Reports the given sightings of the code-scanning gap through a fresh service.</summary>
+	private static Task Report(B3FakeReadApi read, B3RecordingWriteApi write, params UncoveredDependencySighting[] sightings)
+		=> Service().ReportAsync(read, write, _codeQl, sightings, TestContext.Current.CancellationToken);
 
 	/// <summary>
 	/// The body the service itself would write for a sighting, so that "already raised" is stated in

@@ -116,10 +116,6 @@ public class CopyrightOverrideFixtureTests(ITestOutputHelper output) : TestWithO
 		}
 	}
 
-	private static async Task<RuleResult> Evaluate(Dictionary<string, string> files)
-	{
-		var context = B1RuleFixtures.Context("test-org/Acme.Lib", files);
-
-		return await new CopyrightOverrideRule().EvaluateAsync(context, CancellationToken.None).ConfigureAwait(false);
-	}
+	private static Task<RuleResult> Evaluate(Dictionary<string, string> files)
+		=> B1RuleFixtures.EvaluateCopyrightOverrideAsync(files);
 }

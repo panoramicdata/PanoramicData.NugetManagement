@@ -1,4 +1,5 @@
 using PanoramicData.NugetManagement.Models;
+using PanoramicData.NugetManagement.Rules;
 using PanoramicData.NugetManagement.Services;
 
 namespace PanoramicData.NugetManagement.Test;
@@ -9,6 +10,14 @@ namespace PanoramicData.NugetManagement.Test;
 /// </summary>
 internal static class B1RuleFixtures
 {
+	/// <summary>Evaluates LIC-05 against a repository holding exactly <paramref name="files"/>.</summary>
+	public static async Task<RuleResult> EvaluateCopyrightOverrideAsync(Dictionary<string, string> files)
+	{
+		var context = Context("test-org/Acme.Lib", files);
+
+		return await new CopyrightOverrideRule().EvaluateAsync(context, CancellationToken.None).ConfigureAwait(false);
+	}
+
 	/// <summary>A context for <paramref name="fullName"/> whose files are exactly <paramref name="files"/>.</summary>
 	public static RepositoryContext Context(string fullName, Dictionary<string, string> files)
 		=> Context(fullName, [.. files.Keys], files);
