@@ -69,9 +69,7 @@ public partial class DashboardService
 			return;
 		}
 
-		row.CurrentBranch = await _localRepo.GetCurrentBranchAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
-		row.IsWorkingTreeClean = await _localRepo.IsWorkingTreeCleanAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
-		row.HasUnpushedCommits = await _localRepo.HasUnpushedCommitsAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
+		await ReadLocalGitFactsAsync(row, repoIdentity, cancellationToken).ConfigureAwait(false);
 		row.IsSyncedWithOrigin = await _localRepo.IsSyncedWithOriginAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
 		row.SyncStatusCheckedAtUtc = DateTimeOffset.UtcNow;
 		row.LatestTag = await _localRepo.GetLatestTagAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
@@ -102,6 +100,11 @@ public partial class DashboardService
 			return;
 		}
 
+		await ReadLocalGitFactsAsync(row, repoIdentity, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task ReadLocalGitFactsAsync(RepositoryDashboardRow row, string repoIdentity, CancellationToken cancellationToken)
+	{
 		row.CurrentBranch = await _localRepo.GetCurrentBranchAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
 		row.IsWorkingTreeClean = await _localRepo.IsWorkingTreeCleanAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
 		row.HasUnpushedCommits = await _localRepo.HasUnpushedCommitsAsync(repoIdentity, cancellationToken).ConfigureAwait(false);

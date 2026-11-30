@@ -412,21 +412,7 @@ public class DashboardCacheService
 				throw new JsonException();
 			}
 
-			var dict = new Dictionary<string, object>();
-
-			while (reader.Read())
-			{
-				if (reader.TokenType == JsonTokenType.EndObject)
-				{
-					return dict;
-				}
-
-				var key = reader.GetString()!;
-				reader.Read();
-				dict[key] = ReadValue(ref reader);
-			}
-
-			return dict;
+			return ReadObject(ref reader);
 		}
 
 		public override void Write(

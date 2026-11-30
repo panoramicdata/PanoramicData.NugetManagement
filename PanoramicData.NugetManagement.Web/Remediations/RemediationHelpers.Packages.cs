@@ -22,10 +22,8 @@ internal static partial class RemediationHelpers
 		Action<string>? onOutput)
 	{
 		const string relativePath = "Directory.Packages.props";
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot add package version", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot add package version.");
 			return;
 		}
 
@@ -99,10 +97,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot update package versions", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot update package versions.");
 			return;
 		}
 
@@ -285,10 +281,8 @@ internal static partial class RemediationHelpers
 		Action<string>? onOutput)
 	{
 		const string relativePath = "Directory.Packages.props";
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot migrate package versions", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot migrate package versions.");
 			return;
 		}
 
@@ -322,10 +316,8 @@ internal static partial class RemediationHelpers
 		List<string> applied,
 		Action<string>? onOutput)
 	{
-		var fullPath = ResolvePath(localPath, relativePath);
-		if (!File.Exists(fullPath))
+		if (!TryResolveExisting(localPath, relativePath, result, onOutput, "cannot add entries", out var fullPath))
 		{
-			Say(onOutput, $"⏭️ [{result.RuleId}] {relativePath} does not exist — cannot add entries.");
 			return;
 		}
 

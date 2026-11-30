@@ -31,7 +31,7 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 		}
 
 		// The path comes from advisory data; never let it leave the clone.
-		var fullPath = PathInsideClone(localPath, workflowFile);
+		var fullPath = CodacyWorkflowClonePath.PathInsideClone(localPath, workflowFile);
 		if (fullPath is null || !File.Exists(fullPath))
 		{
 			RemediationHelpers.Say(onOutput, $"⏭️ [CI-15] {workflowFile} is not a file in this repository — skipping.");
@@ -49,17 +49,6 @@ public sealed class CodacyCoverageUploadRemediation : IRemediation
 		File.WriteAllText(fullPath, edited);
 		applied.Add(workflowFile);
 		RemediationHelpers.Say(onOutput, $"✅ [CI-15] {workflowFile} now collects coverage and uploads it to Codacy (needs the CODACY_PROJECT_TOKEN secret — see CQ-07)");
-	}
-
-	/// <summary>
-	/// The full path of a repository-relative file, or null when it would leave the clone.
-	/// </summary>
-	private static string? PathInsideClone(string localPath, string relativePath)
-	{
-		var root = Path.GetFullPath(localPath);
-		var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
-
-		return fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
 	}
 
 	private static string? Edit(string text, RuleResult result, CoverageRunner runner)
