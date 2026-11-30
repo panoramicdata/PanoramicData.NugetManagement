@@ -145,41 +145,12 @@ public sealed class NuGetFloorCatalog
 	private void Persist()
 		=> LearnedFloorFile.TryWrite(_filePath, _learned.Select(kvp => KeyValuePair.Create(kvp.Key, kvp.Value.ToNormalizedString())));
 
+	// Absent is normal before anything has been learned, and is not a failure. A corrupt or
+	// unreadable file yields no floors, so the consistency half of the gate stands down — which
+	// looks exactly like a compliant estate; the failure is recorded so an operator can tell the
+	// two apart rather than it being swallowed without trace.
 	private static Dictionary<string, NuGetVersion> Load(string? filePath, out string? loadFailure)
-	{
-		loadFailure = null;
-		var result = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
-		if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
-		{
-			// Absent is normal before anything has been learned, and is not a failure.
-			return result;
-		}
-
-		try
-		{
-			var parsed = LearnedFloorFile.Read(filePath);
-			if (parsed is not null)
-			{
-				foreach (var (packageId, version) in parsed)
-				{
-					if (NuGetVersion.TryParse(version, out var floor))
-					{
-						result[packageId] = floor;
-					}
-				}
-			}
-		}
-		catch (Exception ex)
-		{
-			// Corrupt or unreadable: no floors, so the consistency half of the gate stands down —
-			// which looks exactly like a compliant estate. Recorded so an operator can tell the two
-			// apart rather than swallowed without trace.
-			loadFailure = $"{filePath}: {ex.Message}";
-			result.Clear();
-		}
-
-		return result;
-	}
+		=> LearnedFloorFile.Load<NuGetVersion>(filePath, NuGetVersion.TryParse, out loadFailure);
 
 	// ── Process-wide default instance used by the rules ──
 
