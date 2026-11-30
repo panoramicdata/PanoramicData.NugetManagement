@@ -72,8 +72,9 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 		EnableMergeSettings(localPath, repository, onOutput);
 		SetRequiredCheckIfReported(localPath, repository, onOutput);
 
-		if (TrySetProperty(localPath, repository, RepositoryContextBuilder.MainProtectionPropertyName, ProtectedValue, onOutput)
-			&& IsProtected(localPath, repository, onOutput))
+		// The read-back, not the write's exit code, decides success: a refused write leaves it unset.
+		SetProperty(localPath, repository, RepositoryContextBuilder.MainProtectionPropertyName, ProtectedValue, onOutput);
+		if (IsProtected(localPath, repository, onOutput))
 		{
 			applied.Add($"(main_protection:{repository})");
 			onOutput?.Invoke($"✅ {Tag} Set main_protection={ProtectedValue} for {repository}; the organisation rulesets now protect its default branch.");
@@ -122,7 +123,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 			return;
 		}
 
-		TrySetProperty(localPath, repository, RequiredCheckPropertyName, check, onOutput);
+		SetProperty(localPath, repository, RequiredCheckPropertyName, check, onOutput);
 	}
 
 	/// <summary>The names of the GitHub Actions check runs on the head commits of recent pull requests.</summary>
@@ -147,7 +148,7 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 		return exitCode == 0 ? SplitLines(output) : [];
 	}
 
-	private bool TrySetProperty(string localPath, string repository, string propertyName, string value, Action<string>? onOutput)
+	private void SetProperty(string localPath, string repository, string propertyName, string value, Action<string>? onOutput)
 	{
 		var (exitCode, output) = _runGh(localPath,
 		[
@@ -156,14 +157,9 @@ public sealed partial class DefaultBranchProtectionRemediation : IRemediation
 			"-f", $"properties[][value]={value}"
 		]);
 
-		if (exitCode == 0)
-		{
-			onOutput?.Invoke($"✅ {Tag} Set {propertyName}={value} for {repository}.");
-			return true;
-		}
-
-		onOutput?.Invoke($"❌ {Tag} GitHub refused to set {propertyName} for {repository} (an organisation owner is needed): {CommunityHealthRepositoryAdvisory.Describe(output)}");
-		return false;
+		onOutput?.Invoke(exitCode == 0
+			? $"✅ {Tag} Set {propertyName}={value} for {repository}."
+			: $"❌ {Tag} GitHub refused to set {propertyName} for {repository} (an organisation owner is needed): {CommunityHealthRepositoryAdvisory.Describe(output)}");
 	}
 
 	/// <summary>Whether GitHub, read back, shows main_protection set: the write answers 204 with no body, so its exit code proves nothing.</summary>

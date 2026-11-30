@@ -47,7 +47,7 @@ public partial class RepositoryContextBuilder
 		=> ReadJsonBoolean(json, "data", "repository", "hasSponsorshipsEnabled");
 
 	/// <summary>The organisation custom property that puts a repository's default branch under the PR-only rulesets.</summary>
-	public const string MainProtectionPropertyName = "main_protection";
+	public static string MainProtectionPropertyName { get; } = "main_protection";
 
 	/// <summary>
 	/// The repository's <c>main_protection</c> custom property value: the empty string when it has none,

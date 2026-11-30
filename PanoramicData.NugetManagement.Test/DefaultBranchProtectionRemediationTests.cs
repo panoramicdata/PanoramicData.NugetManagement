@@ -197,7 +197,7 @@ public class DefaultBranchProtectionRemediationTests(ITestOutputHelper output) :
 
 		public List<IReadOnlyList<string>> CheckRunQueries { get; } = [];
 
-		public (int ExitCode, string Output) Run(string workingDirectory, IReadOnlyList<string> args)
+		public (int ExitCode, string Output) Run(string _, IReadOnlyList<string> args)
 		{
 			var path = args.FirstOrDefault(a => a.StartsWith("repos/", StringComparison.Ordinal)) ?? string.Empty;
 			var isPatch = args.Contains("PATCH");
