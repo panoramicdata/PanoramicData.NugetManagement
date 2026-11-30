@@ -48,6 +48,12 @@ public partial class DashboardCacheService
 	public static int CurrentDiscoveryVersion { get; } = 4;
 
 	/// <summary>
+	/// The governance pull requests still open on each repository, as last asked. In memory only: it is
+	/// minutes-fresh knowledge, and a restart costs one query per repository.
+	/// </summary>
+	public GovernancePullRequestCache GovernancePullRequests { get; } = new(TimeProvider.System);
+
+	/// <summary>
 	/// Initializes the cache service and loads any persisted state from disk.
 	/// </summary>
 	public DashboardCacheService(ILogger<DashboardCacheService> logger)

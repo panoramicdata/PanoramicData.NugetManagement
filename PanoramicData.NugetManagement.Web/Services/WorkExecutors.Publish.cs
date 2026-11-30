@@ -88,12 +88,10 @@ public sealed partial class WorkExecutors
 
 	private void ReportDelivered(WorkItem item, RepositoryDashboardRow row, CommitAndPushOutcome push)
 	{
-		var summary = push.PullRequest is { } pullRequest
-			? $"Delivered as pull request #{pullRequest.Number} into main: {pullRequest.Url}"
-			: "Nothing to deliver: the clone has nothing origin's main lacks.";
+		var summary = DescribeDelivery(push);
 
 		Say($"✅ {summary}");
-		item.Delivered = new DeliveredChange([], summary, push.PullRequest?.Url);
+		item.Delivered = new DeliveredChange([], summary, push.PullRequest?.Url ?? push.PendingPullRequests.FirstOrDefault()?.Url);
 		cache.UpsertRow(row);
 		item.Succeeded = true;
 
@@ -101,6 +99,18 @@ public sealed partial class WorkExecutors
 		{
 			Say($"ℹ️ Branch: {row.CurrentBranch} | Clean: {row.IsWorkingTreeClean} | Synced: {row.IsSyncedWithOrigin}");
 		}
+	}
+
+	private static string DescribeDelivery(CommitAndPushOutcome push)
+	{
+		if (push.PullRequest is { } pullRequest)
+		{
+			return $"Delivered as pull request #{pullRequest.Number} into main: {pullRequest.Url}";
+		}
+
+		return push.PendingPullRequests.Count > 0
+			? $"Not delivered again: the rules are on {GovernancePullRequestCache.Describe(push.PendingPullRequests)}."
+			: "Nothing to deliver: the clone has nothing origin's main lacks.";
 	}
 
 	private async Task HandleFailedPushAsync(WorkItem item, RepositoryDashboardRow row, CommitAndPushOutcome push, CancellationToken cancellationToken)
@@ -159,8 +169,9 @@ public sealed partial class WorkExecutors
 		try
 		{
 			var commitMessage = GovernanceCommitMessage.Subject(row.RepositoryFullName);
-			var github = new OctokitGitHubWriteApi(await CreateGitHubClientAsync().ConfigureAwait(false));
-			var push = await dashboard.CommitAndPushAsync(row, commitMessage, github, Say, cancellationToken).ConfigureAwait(false);
+			var client = await CreateGitHubClientAsync().ConfigureAwait(false);
+			var pullRequests = new GovernancePullRequestCheck(cache.GovernancePullRequests, new OctokitGovernancePullRequestSource(client));
+			var push = await dashboard.CommitAndPushAsync(row, commitMessage, new OctokitGitHubWriteApi(client), pullRequests, Say, cancellationToken).ConfigureAwait(false);
 
 			// Whatever the outcome: a refused or failed push is as much part of the record as a good one.
 			if (governance is not null)

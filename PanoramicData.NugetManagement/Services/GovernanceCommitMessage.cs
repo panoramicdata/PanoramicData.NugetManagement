@@ -79,6 +79,32 @@ public static partial class GovernanceCommitMessage
 			: [.. trailerValue.Split([',', ' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
 	/// <summary>
+	/// The rules a whole governance message names in its trailer, such as the body of a pull request the
+	/// app opened. Empty when there is no trailer or it names no rule.
+	/// </summary>
+	/// <param name="message">The full message, in either line ending.</param>
+	public static IReadOnlyList<string> ReadTrailerRuleIds(string? message)
+	{
+		if (string.IsNullOrEmpty(message))
+		{
+			return [];
+		}
+
+		var prefix = TrailerKey + ":";
+		var trailer = message
+			.Split('\n')
+			.Select(line => line.Trim())
+			.LastOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal));
+
+		return trailer is null
+			? []
+			: [.. ReadRuleIds(trailer[prefix.Length..]).Where(IsNamedRule)];
+	}
+
+	private static bool IsNamedRule(string id)
+		=> RuleIdShape().IsMatch(id) && !string.Equals(id, UnspecifiedRules, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>
 	/// Describes each package whose version a unified diff of project files moved, such as
 	/// <c>Serilog 3.0.0 -> 4.0.0</c>.
 	/// </summary>

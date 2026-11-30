@@ -185,6 +185,33 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B
 			+ "still clone into is only luck, and the next rule in the fan-out would fill it");
 	}
 
+	/// <summary>
+	/// Local main goes back to origin's once a governance pull request is open, so the rule still fails
+	/// locally until that pull request merges. A second sweep must not fix it again.
+	/// </summary>
+	[Fact]
+	public async Task FixRuleAsync_WhenTheRuleIsPendingOnAnOpenPullRequest_SaysSoAndFixesNothing()
+	{
+		var executors = CreateExecutors(out var cache);
+		var localPath = Path.Combine(Root, "panoramicdata", "does-not-exist");
+		cache.SetRows([UnclonedRow(localPath)]);
+		cache.GovernancePullRequests.Record(Repository, new GovernancePullRequest(5, $"https://github.com/{Repository}/pull/5", "gov/20261127-120000-abc123", ["COM-01"]));
+
+		var item = new WorkItem
+		{
+			Id = "1",
+			Title = "Fix COM-01",
+			Descriptor = WorkDescriptor.ForRepository(WorkKind.FixRule, "panoramicdata", Repository, ("ruleId", "COM-01")),
+			DedupKey = $"fixrule:{Repository}:COM-01"
+		};
+
+		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
+
+		var lines = item.Transcript.Snapshot().Select(line => line.Text).ToList();
+		lines.Should().Contain(text => text.Contains("COM-01", StringComparison.Ordinal) && text.Contains("pending pull request #5", StringComparison.Ordinal));
+		lines.Should().NotContain(text => text.Contains("Fixing", StringComparison.Ordinal));
+	}
+
 	private static RepositoryDashboardRow UnclonedRow(string localPath)
 	{
 		return new RepositoryDashboardRow

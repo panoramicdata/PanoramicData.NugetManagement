@@ -98,12 +98,17 @@ public partial class DashboardService
 	/// <param name="row">The repository.</param>
 	/// <param name="commitMessage">The commit subject.</param>
 	/// <param name="github">Opens and merges the pull request.</param>
+	/// <param name="pullRequests">
+	/// Finds governance pull requests already open for the same rules, so a fix that is only waiting on
+	/// one is not delivered a second time.
+	/// </param>
 	/// <param name="onOutput">Receives progress, including the pull request's URL.</param>
 	/// <param name="cancellationToken">Stops the checks and the build.</param>
 	public async Task<CommitAndPushOutcome> CommitAndPushAsync(
 		RepositoryDashboardRow row,
 		string commitMessage,
 		IGitHubWriteApi github,
+		GovernancePullRequestCheck pullRequests,
 		Action<string>? onOutput,
 		CancellationToken cancellationToken)
 	{
@@ -130,6 +135,12 @@ public partial class DashboardService
 			return CommitAndPushOutcome.Refused(staleRefusal);
 		}
 
+		var pending = await SetAsideIfPendingAsync(row, repoIdentity, pullRequests, onOutput, cancellationToken).ConfigureAwait(false);
+		if (pending is not null)
+		{
+			return pending;
+		}
+
 		var buildRefusal = await VerifyChangesBuildAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
 		if (buildRefusal is not null)
 		{
@@ -144,6 +155,6 @@ public partial class DashboardService
 		// Not cancellable: a push killed mid-ref-update cannot be tidied up afterwards.
 		var delivery = await _localRepo.CommitToPullRequestBranchAsync(repoIdentity, commitMessage, [.. row.RemediatedRuleIds], onOutput, CancellationToken.None).ConfigureAwait(false);
 
-		return await FinishDeliveryAsync(row, repoIdentity, delivery, github, onOutput, cancellationToken).ConfigureAwait(false);
+		return await FinishDeliveryAsync(row, repoIdentity, delivery, github, pullRequests.Cache, onOutput, cancellationToken).ConfigureAwait(false);
 	}
 }

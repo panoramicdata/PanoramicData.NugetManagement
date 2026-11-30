@@ -23,6 +23,7 @@ public partial class DashboardService
 		string repoIdentity,
 		BranchDelivery delivery,
 		IGitHubWriteApi github,
+		GovernancePullRequestCache pullRequests,
 		Action<string>? onOutput,
 		CancellationToken cancellationToken)
 	{
@@ -39,6 +40,7 @@ public partial class DashboardService
 		if (outcome.PullRequest is not null)
 		{
 			row.RemediatedRuleIds.Clear();
+			RememberIfPending(pullRequests, repoIdentity, delivery, outcome.PullRequest);
 		}
 
 		// Local main is origin's main again, so nothing is ahead of it; knowledge with an age, like any other.
