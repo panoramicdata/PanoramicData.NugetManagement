@@ -19,25 +19,11 @@ public partial class LocalRepoService
 	/// </remarks>
 	public async Task<int?> CountCommitsBehindOriginAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
+		if (await FetchAndGetBranchAsync(repoIdentity, cancellationToken).ConfigureAwait(false) is not var (path, branch))
 		{
 			return null;
 		}
 
-		var (fetchExit, _) = await RunCommandAsync(path, "git", ["fetch", "--prune"], cancellationToken).ConfigureAwait(false);
-		if (fetchExit != 0)
-		{
-			return null;
-		}
-
-		var (branchExit, branchOutput) = await RunCommandAsync(path, "git", ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
-		if (branchExit != 0)
-		{
-			return null;
-		}
-
-		var branch = branchOutput.Trim();
 		var (behindExit, behindOutput) = await RunCommandAsync(
 			path, "git", ["rev-list", "--count", $"HEAD..origin/{branch}"], cancellationToken).ConfigureAwait(false);
 

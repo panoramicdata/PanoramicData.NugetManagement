@@ -132,7 +132,7 @@ public sealed class DependabotTriageRunner(UncoveredDependencyIssueService uncov
 		CancellationToken cancellationToken,
 		IBumpAdopter? adopter)
 	{
-		var (owner, name) = Split(repositoryFullName);
+		var (owner, name) = B5FullNameSplitter.Split(repositoryFullName);
 		var pass = new TriagePass(writeApi, owner, name, repositoryFullName, onOutput, adopter, cancellationToken);
 
 		foreach (var triage in triages)
@@ -505,14 +505,4 @@ public sealed class DependabotTriageRunner(UncoveredDependencyIssueService uncov
 				+ "and the mistake is worth reporting, because triage only closes pull requests whose "
 				+ "target version the repository already declares."
 	};
-
-	private static (string Owner, string Name) Split(string fullName)
-	{
-		var parts = fullName.Split('/', 2);
-
-		return parts.Length == 2
-			? (parts[0], parts[1])
-			: throw new ArgumentException(
-				$"'{fullName}' is not an owner/name repository.", nameof(fullName));
-	}
 }

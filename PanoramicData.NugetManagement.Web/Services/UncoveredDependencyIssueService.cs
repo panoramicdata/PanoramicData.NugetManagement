@@ -113,7 +113,7 @@ public sealed class UncoveredDependencyIssueService(string targetRepositoryFullN
 			return;
 		}
 
-		var (owner, name) = Split(targetRepositoryFullName);
+		var (owner, name) = B5FullNameSplitter.Split(targetRepositoryFullName);
 		var marker = MarkerFor(dependency);
 
 		await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -188,7 +188,7 @@ public sealed class UncoveredDependencyIssueService(string targetRepositoryFullN
 		string reason,
 		CancellationToken cancellationToken)
 	{
-		var (owner, name) = Split(targetRepositoryFullName);
+		var (owner, name) = B5FullNameSplitter.Split(targetRepositoryFullName);
 		var marker = MarkerFor(dependency);
 
 		await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -298,14 +298,4 @@ public sealed class UncoveredDependencyIssueService(string targetRepositoryFullN
 		DependencyEcosystem.NuGet => "nuget",
 		_ => "unknown"
 	};
-
-	private static (string Owner, string Name) Split(string fullName)
-	{
-		var parts = fullName.Split('/', 2);
-
-		return parts.Length == 2
-			? (parts[0], parts[1])
-			: throw new ArgumentException(
-				$"'{fullName}' is not an owner/name repository.", nameof(fullName));
-	}
 }

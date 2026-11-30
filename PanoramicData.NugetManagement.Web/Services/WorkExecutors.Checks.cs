@@ -342,17 +342,26 @@ public sealed partial class WorkExecutors
 		return new AiRuleCheck(true, $"{toolbox.FilesWritten.Count} file(s) changed and the build succeeded.");
 	}
 
-	/// <summary>Builds the clone and returns a failing check when it does not build, otherwise null.</summary>
-	private async Task<AiRuleCheck?> RunBuildCheckAsync(RepositoryDashboardRow row, CancellationToken cancellationToken)
+	/// <summary>Builds the clone, records the outcome against the row, and returns it with the captured output.</summary>
+	private async Task<(bool Built, List<string> Captured)> BuildAndRememberAsync(
+		RepositoryDashboardRow row,
+		CancellationToken cancellationToken)
 	{
-		// Captured rather than said, for the reason SummariseRun gives: a verbose build streamed into
-		// the transcript pushes the session out of it.
 		var captured = new List<string>();
 		await dashboard.BuildAsync(row, captured.Add, cancellationToken, restore: true).ConfigureAwait(false);
 
 		var built = row.Status == PackageStatus.BuildSucceeded;
 
 		RememberBuildResult(row, built ? RepositoryBuildState.Succeeded : RepositoryBuildState.Failed);
+		return (built, captured);
+	}
+
+	/// <summary>Builds the clone and returns a failing check when it does not build, otherwise null.</summary>
+	private async Task<AiRuleCheck?> RunBuildCheckAsync(RepositoryDashboardRow row, CancellationToken cancellationToken)
+	{
+		// Captured rather than said, for the reason SummariseRun gives: a verbose build streamed into
+		// the transcript pushes the session out of it.
+		var (built, captured) = await BuildAndRememberAsync(row, cancellationToken).ConfigureAwait(false);
 
 		var summary = SummariseRun("Build", built, captured);
 		Say(built ? $"   ✓ {summary}" : $"   ⚠️ {summary}");
@@ -464,12 +473,7 @@ public sealed partial class WorkExecutors
 			return check;
 		}
 
-		var captured = new List<string>();
-		await dashboard.BuildAsync(row, captured.Add, cancellationToken, restore: true).ConfigureAwait(false);
-
-		var built = row.Status == PackageStatus.BuildSucceeded;
-
-		RememberBuildResult(row, built ? RepositoryBuildState.Succeeded : RepositoryBuildState.Failed);
+		var (built, captured) = await BuildAndRememberAsync(row, cancellationToken).ConfigureAwait(false);
 
 		if (built)
 		{
@@ -600,40 +604,14 @@ public sealed partial class WorkExecutors
 
 		Say($"▶ Fixing {result.RuleId}...");
 
-		// Whether the write phase finished. A single remediation is applied synchronously and cannot
-		// be interrupted part-way, so in this executor the flag is only ever false for a Stop observed
-		// before the call — but it is tracked the same way as its two siblings so the three do not
-		// diverge in behaviour that is this easy to get wrong.
-		var remediationCompleted = false;
-
-		try
-		{
-			var applied = await dashboard
-				.ApplyRuleRemediationAsync(row, result, Say, cancellationToken)
-				.ConfigureAwait(false);
-			remediationCompleted = true;
-			governance?.RecordRemediation(item, row.RepositoryFullName, result.RuleId, applied);
-
-			await dashboard.RefreshGitStatusAsync(row, cancellationToken).ConfigureAwait(false);
-			cache.UpsertRow(row);
-			Say(DescribeFix(result.RuleId, applied.Count));
-
-			await ReassessAfterFixAsync(row, cancellationToken).ConfigureAwait(false);
-		}
-		catch (OperationCanceledException)
-		{
-			// Atomic over the WRITE phase only. A remediation stopped part-way is undone, so the clone
-			// is left as it was found rather than carrying half a fix into the next commit — but once
-			// the remediation has landed, the re-assessment that follows only reads the clone, and
-			// throwing away a fix the user asked for because a subsequent read was interrupted would
-			// destroy work they never asked to undo.
-			await RevertIfRemediationIncompleteAsync(row, remediationCompleted).ConfigureAwait(false);
-			throw;
-		}
-		catch (Exception ex)
-		{
-			Say($"❌ Error: {ex.Message}");
-		}
+		await RunStoppableFixAsync(
+			item,
+			row,
+			result.RuleId,
+			() => dashboard.ApplyRuleRemediationAsync(row, result, Say, cancellationToken),
+			count => DescribeFix(result.RuleId, count),
+			null,
+			cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>

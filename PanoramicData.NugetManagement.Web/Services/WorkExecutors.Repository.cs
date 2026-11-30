@@ -242,18 +242,7 @@ public sealed partial class WorkExecutors
 
 			// Carry over assessments already held, so rediscovery does not throw away results for
 			// packages that have not changed.
-			var existingByRepository = existingForOrg
-				.Where(r => r.Assessment is not null)
-				.ToDictionary(r => r.RepositoryFullName, StringComparer.OrdinalIgnoreCase);
-
-			foreach (var row in freshRows)
-			{
-				if (existingByRepository.TryGetValue(row.RepositoryFullName, out var existing))
-				{
-					row.Assessment = existing.Assessment;
-					row.CategorySummaries = existing.CategorySummaries;
-				}
-			}
+			KeepExistingAssessments(freshRows, existingForOrg);
 
 			// Swap in this organisation's rows only; every other organisation's are left exactly as
 			// they were.
@@ -318,8 +307,13 @@ public sealed partial class WorkExecutors
 	/// Carries over the assessment each repository already had, so a refresh does not blank the table.
 	/// </summary>
 	private void KeepExistingAssessments(IReadOnlyList<RepositoryDashboardRow> freshRows)
+		=> KeepExistingAssessments(freshRows, cache.GetCachedRows() ?? []);
+
+	private static void KeepExistingAssessments(
+		IReadOnlyList<RepositoryDashboardRow> freshRows,
+		IEnumerable<RepositoryDashboardRow> existingRows)
 	{
-		var existingByRepository = (cache.GetCachedRows() ?? [])
+		var existingByRepository = existingRows
 			.Where(r => r.Assessment is not null)
 			.ToDictionary(r => r.RepositoryFullName, StringComparer.OrdinalIgnoreCase);
 
@@ -541,38 +535,14 @@ public sealed partial class WorkExecutors
 
 		Say("▶ Applying all auto-remediations...");
 
-		// Whether the write phase finished. Everything after it only reads the clone, so a Stop from
-		// that point on has nothing to undo — see the catch below.
-		var remediationCompleted = false;
-
-		try
-		{
-			var applied = await dashboard.ApplyRemediationsAsync(row, Say, cancellationToken).ConfigureAwait(false);
-			remediationCompleted = true;
-			governance?.RecordRemediation(item, row.RepositoryFullName, null, applied);
-
-			await dashboard.RefreshGitStatusAsync(row, cancellationToken).ConfigureAwait(false);
-			cache.UpsertRow(row);
-			Say($"✅ Applied {applied.Count} remediation(s)");
-
-			await ReassessAfterFixAsync(row, cancellationToken).ConfigureAwait(false);
-
-			ReportIssuesWithoutAutoFix(item, row);
-		}
-		catch (OperationCanceledException)
-		{
-			// Atomic over the WRITE phase only. A remediation stopped part-way is undone, so the clone
-			// is left as it was found rather than carrying half a fix into the next commit — but once
-			// the remediation has landed, the re-assessment that follows only reads the clone, and
-			// throwing away a fix the user asked for because a subsequent read was interrupted would
-			// destroy work they never asked to undo.
-			await RevertIfRemediationIncompleteAsync(row, remediationCompleted).ConfigureAwait(false);
-			throw;
-		}
-		catch (Exception ex)
-		{
-			Say($"❌ Error: {ex.Message}");
-		}
+		await RunStoppableFixAsync(
+			item,
+			row,
+			null,
+			() => dashboard.ApplyRemediationsAsync(row, Say, cancellationToken),
+			count => $"✅ Applied {count} remediation(s)",
+			() => ReportIssuesWithoutAutoFix(item, row),
+			cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>Reports the issues that have no auto-fix and leaves an AI prompt for them on the item.</summary>
@@ -627,35 +597,13 @@ public sealed partial class WorkExecutors
 		var category = Enum.Parse<AssessmentCategory>(item.Descriptor.Parameter("category")!);
 		Say($"▶ Fixing {category}...");
 
-		// Whether the write phase finished. Everything after it only reads the clone, so a Stop from
-		// that point on has nothing to undo — see the catch below.
-		var remediationCompleted = false;
-
-		try
-		{
-			var applied = await dashboard.ApplyCategoryRemediationsAsync(row, category, Say, cancellationToken).ConfigureAwait(false);
-			remediationCompleted = true;
-			governance?.RecordRemediation(item, row.RepositoryFullName, null, applied);
-
-			await dashboard.RefreshGitStatusAsync(row, cancellationToken).ConfigureAwait(false);
-			cache.UpsertRow(row);
-			Say($"✅ Applied {applied.Count} remediation(s) for {category}");
-
-			await ReassessAfterFixAsync(row, cancellationToken).ConfigureAwait(false);
-		}
-		catch (OperationCanceledException)
-		{
-			// Atomic over the WRITE phase only. A remediation stopped part-way is undone, so the clone
-			// is left as it was found rather than carrying half a fix into the next commit — but once
-			// the remediation has landed, the re-assessment that follows only reads the clone, and
-			// throwing away a fix the user asked for because a subsequent read was interrupted would
-			// destroy work they never asked to undo.
-			await RevertIfRemediationIncompleteAsync(row, remediationCompleted).ConfigureAwait(false);
-			throw;
-		}
-		catch (Exception ex)
-		{
-			Say($"❌ Error: {ex.Message}");
-		}
+		await RunStoppableFixAsync(
+			item,
+			row,
+			null,
+			() => dashboard.ApplyCategoryRemediationsAsync(row, category, Say, cancellationToken),
+			count => $"✅ Applied {count} remediation(s) for {category}",
+			null,
+			cancellationToken).ConfigureAwait(false);
 	}
 }

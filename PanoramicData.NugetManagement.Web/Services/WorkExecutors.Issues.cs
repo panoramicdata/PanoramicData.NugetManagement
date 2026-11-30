@@ -46,22 +46,12 @@ public sealed partial class WorkExecutors
 		WorkItem item,
 		CancellationToken cancellationToken)
 	{
-		var row = RowFor(item);
-
-		if (row is null)
+		if (ResolveOllamaIssueTarget(item) is not { } target)
 		{
-			SayRepositoryGone(item);
 			return;
 		}
 
-		var issueNumber = int.Parse(item.Descriptor.Parameter("issueNumber")!, CultureInfo.InvariantCulture);
-		var ollama = runtimeSettings.Ollama;
-
-		if (!ollama.IsConfigured)
-		{
-			Say("⚠️ No Ollama server is configured — set one under Settings, Ollama Config.");
-			return;
-		}
+		var (row, issueNumber, ollama) = target;
 
 		var issue = FindAnalysableIssue(row, issueNumber);
 
@@ -213,22 +203,12 @@ public sealed partial class WorkExecutors
 		IProgress<string> progress,
 		CancellationToken cancellationToken)
 	{
-		var row = RowFor(item);
-
-		if (row is null)
+		if (ResolveOllamaIssueTarget(item) is not { } target)
 		{
-			SayRepositoryGone(item);
 			return;
 		}
 
-		var issueNumber = int.Parse(item.Descriptor.Parameter("issueNumber")!, CultureInfo.InvariantCulture);
-		var ollama = runtimeSettings.Ollama;
-
-		if (!ollama.IsConfigured)
-		{
-			Say("⚠️ No Ollama server is configured — set one under Settings, Ollama Config.");
-			return;
-		}
+		var (row, issueNumber, ollama) = target;
 
 		if (row.LocalPath is null || !row.IsClonedLocally)
 		{
@@ -406,6 +386,32 @@ public sealed partial class WorkExecutors
 			.ToList();
 
 		return new IssueFixPlan(brief, testProjects, testFolders);
+	}
+
+	/// <summary>
+	/// Resolves the repository, issue number and Ollama configuration an issue item runs against,
+	/// saying why and returning null when it cannot run.
+	/// </summary>
+	private (RepositoryDashboardRow Row, int IssueNumber, OllamaOptions Ollama)? ResolveOllamaIssueTarget(WorkItem item)
+	{
+		var row = RowFor(item);
+
+		if (row is null)
+		{
+			SayRepositoryGone(item);
+			return null;
+		}
+
+		var issueNumber = int.Parse(item.Descriptor.Parameter("issueNumber")!, CultureInfo.InvariantCulture);
+		var ollama = runtimeSettings.Ollama;
+
+		if (!ollama.IsConfigured)
+		{
+			Say("⚠️ No Ollama server is configured — set one under Settings, Ollama Config.");
+			return null;
+		}
+
+		return (row, issueNumber, ollama);
 	}
 
 	private static Ollama.Api.OllamaClient CreateOllamaClient(OllamaOptions ollama)

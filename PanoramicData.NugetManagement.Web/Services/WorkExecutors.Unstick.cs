@@ -246,12 +246,7 @@ public sealed partial class WorkExecutors
 	private AiFixToolbox CreateRepairToolbox(RepositoryDashboardRow row, IReadOnlyList<string> files, IReadOnlyList<string> folders)
 		=> new(
 			row.LocalPath!,
-			build: async token =>
-			{
-				var captured = new List<string>();
-				await dashboard.BuildAsync(row, captured.Add, token, restore: true).ConfigureAwait(false);
-				return SummariseRun("Build", row.Status == PackageStatus.BuildSucceeded, captured);
-			},
+			build: BuildTool(row),
 			writablePaths: files.Count + folders.Count == 0 ? null : files,
 			writableFolders: folders.Count == 0 ? null : folders,
 

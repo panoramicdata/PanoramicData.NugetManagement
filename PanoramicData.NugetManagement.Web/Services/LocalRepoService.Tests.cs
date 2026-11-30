@@ -263,17 +263,19 @@ public partial class LocalRepoService
 			.Where(rule => !string.IsNullOrWhiteSpace(rule.Id) && rule.Treatment == treatment)
 			.Select(rule => $"{prefix}{rule.Id.Trim()}")];
 
+	private static readonly string[] _testProjectNameMarkers = [".Test", ".Tests"];
+
+	private static readonly string[] _testProjectFileSuffixes = ["Tests.csproj", "Test.csproj"];
+
+	private static readonly string[] _nonProductFolders = ["/Fixtures/", "/TestData/", "/Samples/"];
+
 	private static bool IsLikelyTestProject(string projectPath)
 	{
 		var fileName = Path.GetFileName(projectPath);
-		return fileName.Contains(".Test", StringComparison.OrdinalIgnoreCase)
-			|| fileName.Contains(".Tests", StringComparison.OrdinalIgnoreCase)
-			|| fileName.EndsWith("Tests.csproj", StringComparison.OrdinalIgnoreCase)
-			|| fileName.EndsWith("Test.csproj", StringComparison.OrdinalIgnoreCase);
+		return _testProjectNameMarkers.Any(marker => fileName.Contains(marker, StringComparison.OrdinalIgnoreCase))
+			|| _testProjectFileSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
 	}
 
 	private static bool IsAutoIncludedProject(string projectPath)
-		=> !projectPath.Contains("/Fixtures/", StringComparison.OrdinalIgnoreCase)
-			&& !projectPath.Contains("/TestData/", StringComparison.OrdinalIgnoreCase)
-			&& !projectPath.Contains("/Samples/", StringComparison.OrdinalIgnoreCase);
+		=> !_nonProductFolders.Any(folder => projectPath.Contains(folder, StringComparison.OrdinalIgnoreCase));
 }
