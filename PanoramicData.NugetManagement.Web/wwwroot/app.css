@@ -87,13 +87,6 @@ html, body {
     font-weight: 700;
 }
 
-/* Fallback for any toolbar button without its own scheme: a visible border so it still reads as a
-   button. Every toolbar button now carries btn-primary, so in practice nothing matches this. */
-.main-toolbar .pdtoolbarbutton:not(.btn-primary):not(.btn-success) {
-    border: 1px solid #fff;
-    color: var(--text-primary);
-}
-
 /* Disabled toolbar buttons are a faded version of the enabled button rather than a differently
    styled control: the fill and border are left alone and the whole thing is dimmed with opacity,
    with the same dark text the enabled state uses.
@@ -115,6 +108,13 @@ html, body {
        symbol right where you were looking. The 0.45 fade already says the control is unavailable.
        Every disabled control in the app uses `default` for the same reason. */
     cursor: default;
+}
+
+/* Fallback for any toolbar button without its own scheme: a visible border so it still reads as a
+   button. Every toolbar button now carries btn-primary, so in practice nothing matches this. */
+.main-toolbar .pdtoolbarbutton:not(.btn-primary):not(.btn-success) {
+    border: 1px solid #fff;
+    color: var(--text-primary);
 }
 
 /* Match the enabled border as well, but not where a workflow state owns it: a failed or next-up step
@@ -156,6 +156,18 @@ html, body {
     min-width: 32px;
     justify-content: center;
     border: 1px solid #fff;
+}
+
+/* The cube icon and monospace version both render high in their line-boxes;
+   nudge them down so they sit on the repo name's line (version needs 1px more) */
+.breadcrumb-repo > i {
+    position: relative;
+    top: 1px;
+}
+
+/* Gap between every tree node's icon and its label text (root gauge, cubes, category/rule icons). */
+.nav-node-label > i {
+    margin-right: 4px;
 }
 
 /* Toolbar button icons read optically high — nudge them all down 1px */
@@ -339,6 +351,17 @@ html, body {
     font-size: 0.85rem;
 }
 
+/* === Spinner === */
+.spinner {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--text-muted);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
 .progress-indicator .spinner {
     width: 12px;
     height: 12px;
@@ -368,6 +391,30 @@ html, body {
     white-space: nowrap;
 }
 
+.home-table th,
+.home-table td {
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+}
+
+.home-table th {
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.pd-table thead th {
+    background: var(--bg-secondary) !important;
+    color: var(--text-muted) !important;
+    border-bottom: 2px solid var(--border) !important;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
 .governance-table th:first-child {
     text-align: left;
     padding-left: 0.75rem;
@@ -386,6 +433,11 @@ html, body {
     border-bottom: 1px solid var(--border);
     text-align: center;
     vertical-align: middle;
+}
+
+.pd-table tbody td {
+    border-bottom: 1px solid var(--border) !important;
+    color: var(--text-primary);
 }
 
 .governance-table td:first-child {
@@ -575,6 +627,25 @@ html, body {
     font-size: 0.85rem;
 }
 
+.settings-path-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.pd-table input,
+.pd-table select {
+    background: var(--bg-primary) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+}
+
+.pd-filter select,
+.pd-filter input {
+    background: var(--bg-primary) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border) !important;
+}
+
 .form-group input:focus {
     outline: none;
     border-color: var(--accent);
@@ -588,25 +659,9 @@ html, body {
     gap: 0.5rem;
 }
 
-.settings-path-row input {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
 .settings-path-row .btn {
     flex: 0 0 auto;
     white-space: nowrap;
-}
-
-/* === Spinner === */
-.spinner {
-    display: inline-block;
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--text-muted);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
 }
 
 @keyframes spin {
@@ -1080,20 +1135,6 @@ html, body {
     color: var(--text-primary);
 }
 
-.pd-table thead th {
-    background: var(--bg-secondary) !important;
-    color: var(--text-muted) !important;
-    border-bottom: 2px solid var(--border) !important;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.pd-table tbody td {
-    border-bottom: 1px solid var(--border) !important;
-    color: var(--text-primary);
-}
-
 .pd-table tbody tr:hover td {
     background: var(--bg-hover) !important;
 }
@@ -1114,13 +1155,6 @@ html, body {
     border: 1px solid var(--border);
     border-top: none;
     color: var(--text-secondary);
-}
-
-.pd-table input,
-.pd-table select {
-    background: var(--bg-primary) !important;
-    color: var(--text-primary) !important;
-    border-color: var(--border) !important;
 }
 
 /* PDTable filter dropdown dark theme */
@@ -1152,13 +1186,6 @@ html, body {
     font-size: 0.75rem;
 }
 
-.pd-filter select,
-.pd-filter input {
-    background: var(--bg-primary) !important;
-    color: var(--text-primary) !important;
-    border-color: var(--border) !important;
-}
-
 .pd-filter select option {
     background: var(--bg-primary);
     color: var(--text-primary);
@@ -1171,6 +1198,10 @@ html, body {
 /* PDFileModal dark theme overrides */
 .pd-file-explorer {
     background: var(--bg-primary);
+    color: var(--text-primary);
+}
+
+.pd-tree .pd-tree-node {
     color: var(--text-primary);
 }
 
@@ -1307,13 +1338,6 @@ i + .breadcrumb-link-text {
     gap: 0.3rem;
 }
 
-/* The cube icon and monospace version both render high in their line-boxes;
-   nudge them down so they sit on the repo name's line (version needs 1px more) */
-.breadcrumb-repo > i {
-    position: relative;
-    top: 1px;
-}
-
 .breadcrumb-repo .pkg-version {
     position: relative;
     top: 2px;
@@ -1346,15 +1370,15 @@ i + .breadcrumb-link-text {
     line-height: 1;
 }
 
+.btn-breadcrumb:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 .btn-breadcrumb:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--accent);
     border-color: var(--accent);
-}
-
-.btn-breadcrumb:disabled {
-    opacity: 0.4;
-    cursor: default;
 }
 
 .btn-breadcrumb-publish:hover:not(:disabled) {
@@ -1698,21 +1722,6 @@ i + .breadcrumb-link-text {
     font-size: 0.85rem;
 }
 
-.home-table th,
-.home-table td {
-    padding: 0.35rem 0.6rem;
-    border-bottom: 1px solid var(--border);
-    text-align: left;
-}
-
-.home-table th {
-    color: var(--text-muted);
-    font-weight: 600;
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
-
 .home-table .home-num {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -1768,6 +1777,10 @@ i + .breadcrumb-link-text {
     line-height: 1.6;
 }
 
+.clone-dialog-list li {
+    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
+}
+
 .getting-started li + li {
     margin-top: 0.6rem;
 }
@@ -1809,10 +1822,6 @@ i + .breadcrumb-link-text {
 /* === PDTree Dark Theme Overrides === */
 .pd-tree {
     background: transparent;
-    color: var(--text-primary);
-}
-
-.pd-tree .pd-tree-node {
     color: var(--text-primary);
 }
 
@@ -2199,15 +2208,19 @@ i + .breadcrumb-link-text {
     transition: opacity 0.5s ease-in-out;
 }
 
+.nav-tree-scroll .pdtreenode_header > i {
+    flex-shrink: 0;
+}
+
+/* Organisations is always expanded and has no collapse toggle (its chevron is removed). */
+.pdtreenode_header:has(.nav-node-label i.fa-sitemap) > i {
+    display: none;
+}
+
 .nav-tree-scroll .pdtreenode_header:has(.nav-node-label.rediscovering) > i {
     opacity: 0.4;
     pointer-events: none;
     cursor: default;
-}
-
-/* Gap between every tree node's icon and its label text (root gauge, cubes, category/rule icons). */
-.nav-node-label > i {
-    margin-right: 4px;
 }
 
 /* Remove PDTreeNode's per-level 1px extra indent so non-top-level rows align ~1px further left. */
@@ -2221,16 +2234,22 @@ i + .breadcrumb-link-text {
     background-color: #0056b3 !important;
 }
 
+/* Every tree row is a flex row that fits the sidebar: buttons sit flush right, and a long label
+   truncates instead of widening the row. min-width:0 is load-bearing: PDTree gives the row width:100%
+   inside a flex header, and a flex item's default min-width is its content's, so a long nowrap label
+   (the "Not governed" reasons, a work item's progress) pushed the row — and its buttons — past the
+   scrollbar and made the whole tree scroll sideways. */
+.nav-tree-scroll .pdtreenode_content {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
 /* Repositories is a pure grouping node and not selectable, so it must not show a hover background or
    it looks clickable. Organisations is deliberately excluded from this now: selecting it shows the
    estate overview, so it should behave like any other selectable row. Keyed off the icon. */
 .pdtreenode_content:has(.nav-node-label i.fa-cubes):hover {
     background: transparent !important;
-}
-
-/* Organisations is always expanded and has no collapse toggle (its chevron is removed). */
-.pdtreenode_header:has(.nav-node-label i.fa-sitemap) > i {
-    display: none;
 }
 
 /* Container header nodes (Organisations, Repositories, Issues) all share one colour
@@ -2249,21 +2268,6 @@ i + .breadcrumb-link-text {
        with the RAG icons, without dimming them to the point of being hard to read (30% was too far).
        Derived from --accent rather than hard-coded so it follows any palette change. */
     color: color-mix(in srgb, var(--accent) 85%, var(--bg-primary));
-}
-
-/* Every tree row is a flex row that fits the sidebar: buttons sit flush right, and a long label
-   truncates instead of widening the row. min-width:0 is load-bearing: PDTree gives the row width:100%
-   inside a flex header, and a flex item's default min-width is its content's, so a long nowrap label
-   (the "Not governed" reasons, a work item's progress) pushed the row — and its buttons — past the
-   scrollbar and made the whole tree scroll sideways. */
-.nav-tree-scroll .pdtreenode_content {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-}
-
-.nav-tree-scroll .pdtreenode_header > i {
-    flex-shrink: 0;
 }
 
 .nav-tree-scroll .nav-node-label {
@@ -2286,6 +2290,16 @@ i + .breadcrumb-link-text {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.nav-org-action-btn {
+    background: none;
+    border: none;
+    padding: 0 2px 0 6px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.8rem;
+    line-height: 1;
 }
 
 .nav-work-item .nav-org-action-btn {
@@ -2330,24 +2344,14 @@ i + .breadcrumb-link-text {
     opacity: 0.7;
 }
 
-.nav-org-action-btn {
-    background: none;
-    border: none;
-    padding: 0 2px 0 6px;
-    color: var(--text-muted);
-    cursor: pointer;
-    font-size: 0.8rem;
-    line-height: 1;
+.nav-org-action-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .nav-org-action-btn:hover:not(:disabled),
 .nav-org-action-btn.active {
     color: var(--accent);
-}
-
-.nav-org-action-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
 }
 
 /* When the org row is selected, the muted cog blends into the blue highlight — make it
@@ -2529,6 +2533,14 @@ i + .breadcrumb-link-text {
     max-width: 620px;
 }
 
+.app-dialog-message {
+    margin: 0 0 1rem;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    white-space: pre-line;
+}
+
 .git-access-dialog .app-dialog-message {
     white-space: normal;
 }
@@ -2582,14 +2594,6 @@ i + .breadcrumb-link-text {
     border-radius: 4px;
     white-space: pre-wrap;
     word-break: break-word;
-}
-
-.app-dialog-message {
-    margin: 0 0 1rem;
-    color: var(--text-primary);
-    font-size: 0.9rem;
-    line-height: 1.5;
-    white-space: pre-line;
 }
 
 /* The organisation node's discovery indicator: a magnifier sweeping side to side, as if searching.
@@ -2769,10 +2773,6 @@ i + .breadcrumb-link-text {
     overflow-y: auto;
 }
 
-.clone-dialog-list li {
-    border-bottom: 1px solid rgba(128, 128, 128, 0.12);
-}
-
 .clone-dialog-list label {
     display: flex;
     align-items: center;
@@ -2782,12 +2782,12 @@ i + .breadcrumb-link-text {
     font-size: 0.85rem;
 }
 
-.clone-dialog-list li.selected .clone-repo-name {
-    color: var(--text-primary);
-}
-
 .clone-repo-name {
     color: var(--text-secondary);
+}
+
+.clone-dialog-list li.selected .clone-repo-name {
+    color: var(--text-primary);
 }
 
 .clone-tag {
