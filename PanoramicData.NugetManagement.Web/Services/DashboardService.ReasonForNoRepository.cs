@@ -72,9 +72,7 @@ public partial class DashboardService
 			{
 				// Read the facts the toolbar gates on, or a newly-found clone would sit there with an
 				// unknown branch and every local action refusing to run until something else filled it in.
-				row.CurrentBranch = await _localRepo.GetCurrentBranchAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
-				row.IsWorkingTreeClean = await _localRepo.IsWorkingTreeCleanAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
-				row.HasUnpushedCommits = await _localRepo.HasUnpushedCommitsAsync(repoIdentity, cancellationToken).ConfigureAwait(false);
+				await ReadLocalGitFactsAsync(row, repoIdentity, cancellationToken).ConfigureAwait(false);
 			}
 			else
 			{
