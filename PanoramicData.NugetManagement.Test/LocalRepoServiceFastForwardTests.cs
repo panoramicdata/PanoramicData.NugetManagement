@@ -13,7 +13,7 @@ public class LocalRepoServiceFastForwardTests(ITestOutputHelper output) : TestWi
 {
 	private const string Identity = "panoramicdata/Example";
 
-	private readonly string _root = B2GitTestSupport.NewRoot();
+	private readonly string _root = B1GitHarness.NewRoot();
 
 	private string Origin => Path.Combine(_root, "origin.git");
 
@@ -118,12 +118,12 @@ public class LocalRepoServiceFastForwardTests(ITestOutputHelper output) : TestWi
 	}
 
 	private static string Git(string workingDirectory, params string[] arguments)
-		=> B2GitTestSupport.Git(workingDirectory, arguments);
+		=> B1GitHarness.Git(workingDirectory, arguments);
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		B2GitTestSupport.DeleteTree(_root);
+		B1GitHarness.DeleteTreeQuietly(_root);
 		GC.SuppressFinalize(this);
 	}
 }

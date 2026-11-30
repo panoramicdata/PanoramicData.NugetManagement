@@ -59,12 +59,12 @@ public sealed class LocalInboxRateLimitTests(ITestOutputHelper output) : TestWit
 		row.OpenIssuesKnown.Should().BeFalse("a stale inbox must not be drawn as a known-good one");
 	}
 
-	private DashboardService CreateDashboardService() => B2GitTestSupport.CreateDashboardService(_root);
+	private DashboardService CreateDashboardService() => B1GitHarness.CreateDashboardService(_root);
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		B2GitTestSupport.DeleteTree(_root);
+		B1GitHarness.DeleteTreeQuietly(_root);
 		GC.SuppressFinalize(this);
 	}
 }

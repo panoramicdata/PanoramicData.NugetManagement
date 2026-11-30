@@ -14,31 +14,18 @@ namespace PanoramicData.NugetManagement.Test;
 /// Real git, no network: the origin is a bare repository nested in the clone. The pull request merging
 /// is stood in for by fast-forwarding main to the delivered commit, as a merge that keeps its message.
 /// </remarks>
-public sealed class GovernanceCommitAttributionTests : IDisposable
+public sealed class GovernanceCommitAttributionTests() : B1CloneWithOriginTestBase(Owner, Name)
 {
 	private const string Owner = "panoramicdata";
 	private const string Name = "attribution-test";
-	private const string Identity = $"{Owner}/{Name}";
 
-	private readonly string _root = B2GitTestSupport.NewRoot();
-	private readonly LocalRepoService _localRepo;
-
-	public GovernanceCommitAttributionTests()
-	{
-		_localRepo = B2GitTestSupport.CreateLocalRepoService(_root);
-		B2GitTestSupport.CreateClone(_root, Owner, Name);
-	}
-
-	private string Clone => Path.Combine(_root, Owner, Name);
-
-	private string Origin => Path.Combine(Clone, Owner, Name);
 
 	[Fact]
 	public async Task ACommitTheAppMakes_IsIdentifiedAsOurs()
 	{
 		await CommitAsRemediationAsync("SECURITY.md", "# Security\n", ["COM-01"]).ConfigureAwait(true);
 
-		var commits = await _localRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var commits = await LocalRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
 		var attribution = RegressionAttribution.Identify(commits);
 
 		attribution.Ours.Should().HaveCount(1, "the guard cannot attribute a regression to a commit it does not recognise");
@@ -53,7 +40,7 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 		Git(Clone, "commit", "-q", "-m", "seed packages");
 		File.WriteAllText(Path.Combine(Clone, "Directory.Packages.props"), "<Project><ItemGroup>\n<PackageVersion Include=\"Serilog\" Version=\"4.0.0\" />\n</ItemGroup></Project>\n");
 
-		var push = await _localRepo.CommitToPullRequestBranchAsync(Identity, GovernanceCommitMessage.Subject(Identity), ["PKG-05", "CQ-05"], null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var push = await LocalRepo.CommitToPullRequestBranchAsync(Identity, GovernanceCommitMessage.Subject(Identity), ["PKG-05", "CQ-05"], null, TestContext.Current.CancellationToken).ConfigureAwait(true);
 
 		push.Success.Should().BeTrue(push.Output);
 		Git(Clone, "merge", "-q", "--ff-only", push.HeadSha!);
@@ -61,7 +48,7 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 		body.Should().Contain("Rules: CQ-05, PKG-05");
 		body.Should().Contain("- Directory.Packages.props");
 		body.Should().Contain("- Serilog 3.0.0 -> 4.0.0");
-		var commits = await _localRepo.GetRecentCommitsAsync(Identity, 1, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var commits = await LocalRepo.GetRecentCommitsAsync(Identity, 1, TestContext.Current.CancellationToken).ConfigureAwait(true);
 		GovernanceCommitMessage.ReadRuleIds(commits[0].RemediationTrailer).Should().Equal("CQ-05", "PKG-05");
 	}
 
@@ -70,7 +57,7 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 	{
 		await CommitAsRemediationAsync("a.txt", "a\n", ["CQ-05"], "Tidy up the repository").ConfigureAwait(true);
 
-		var commits = await _localRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var commits = await LocalRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
 
 		RegressionAttribution.Identify(commits).Ours.Should().HaveCount(1);
 	}
@@ -83,7 +70,7 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 		Git(Clone, "add", "-A");
 		Git(Clone, "commit", "-q", "-m", "a human change");
 
-		var commits = await _localRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var commits = await LocalRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
 		var attribution = RegressionAttribution.Identify(commits);
 
 		commits[0].Subject.Should().Be("a human change");
@@ -98,7 +85,7 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 		await CommitAsRemediationAsync("a.txt", "a\n", ["CQ-05"]).ConfigureAwait(true);
 		Git(Clone, "revert", "--no-edit", "HEAD");
 
-		var commits = await _localRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var commits = await LocalRepo.GetRecentCommitsAsync(Identity, 10, TestContext.Current.CancellationToken).ConfigureAwait(true);
 
 		commits[0].Subject.Should().StartWith("Revert");
 		var attribution = RegressionAttribution.Identify(commits);
@@ -109,18 +96,8 @@ public sealed class GovernanceCommitAttributionTests : IDisposable
 	private async Task CommitAsRemediationAsync(string file, string content, string[] ruleIds, string? subject = null)
 	{
 		File.WriteAllText(Path.Combine(Clone, file), content);
-		var push = await _localRepo.CommitToPullRequestBranchAsync(Identity, subject ?? GovernanceCommitMessage.Subject(Identity), ruleIds, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+		var push = await LocalRepo.CommitToPullRequestBranchAsync(Identity, subject ?? GovernanceCommitMessage.Subject(Identity), ruleIds, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
 		push.Success.Should().BeTrue(push.Output);
 		Git(Clone, "merge", "-q", "--ff-only", push.HeadSha!);
-	}
-
-	private static string Git(string workingDirectory, params string[] arguments)
-		=> B2GitTestSupport.Git(workingDirectory, arguments);
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		B2GitTestSupport.DeleteTree(_root);
-		GC.SuppressFinalize(this);
 	}
 }

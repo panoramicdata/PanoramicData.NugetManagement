@@ -147,16 +147,16 @@ public class UnstickTests(ITestOutputHelper output) : TestWithOutput(output), ID
 		called.Should().BeFalse();
 	}
 
-	private LocalRepoService CreateService() => B3GitScratch.CreateService(_root);
+	private LocalRepoService CreateService() => B1GitHarness.CreateLocalRepoService(_root);
 
 	private async Task<(LocalRepoService Service, string Path)> NewRepoAsync()
 	{
 		var service = CreateService();
-		return (service, await B3GitScratch.InitRepoAsync(service, TestContext.Current.CancellationToken).ConfigureAwait(false));
+		return (service, await B1GitHarness.InitScratchRepoAsync(service, TestContext.Current.CancellationToken).ConfigureAwait(false));
 	}
 
 	private static Task DirtyTreeAsync(LocalRepoService service)
-		=> B3GitScratch.DirtyTreeAsync(service, TestContext.Current.CancellationToken);
+		=> B1GitHarness.DirtyTreeAsync(service, TestContext.Current.CancellationToken);
 
 	[Fact]
 	public async Task Stash_SetsEverythingAsideIncludingNewFiles_AndPopBringsItBack()

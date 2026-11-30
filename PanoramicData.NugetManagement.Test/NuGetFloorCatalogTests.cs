@@ -160,7 +160,7 @@ public class NuGetFloorCatalogTests(ITestOutputHelper output) : TestWithOutput(o
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		B2GitTestSupport.DeleteTree(_directory);
+		B1GitHarness.DeleteTreeQuietly(_directory);
 		GC.SuppressFinalize(this);
 	}
 }
