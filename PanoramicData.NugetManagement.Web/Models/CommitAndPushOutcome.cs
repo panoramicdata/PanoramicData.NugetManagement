@@ -44,8 +44,8 @@ public sealed record CommitAndPushOutcome
 	public IReadOnlyList<GovernancePullRequest> PendingPullRequests { get; init; } = [];
 
 	/// <summary>Every rule is already on an open governance pull request, so no second one was opened.</summary>
-	/// <param name="pending">The pull requests carrying the rules.</param>
-	public static CommitAndPushOutcome Pending(IReadOnlyList<GovernancePullRequest> pending) => new() { Success = true, PendingPullRequests = pending };
+	/// <param name="pullRequests">The pull requests carrying the rules.</param>
+	public static CommitAndPushOutcome Pending(IReadOnlyList<GovernancePullRequest> pullRequests) => new() { Success = true, PendingPullRequests = pullRequests };
 
 	/// <summary>The changes are on a pull request into main.</summary>
 	/// <param name="pullRequest">The pull request.</param>
