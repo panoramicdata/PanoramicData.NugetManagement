@@ -63,7 +63,7 @@ public class DeliveredChangeTests : TestWithOutput, IDisposable
 
 	[Fact]
 	public void Capture_OfACleanCloneHasNoFiles()
-		=> DeliveredChange.Capture(_reader, _root).Files.Should().BeEmpty();
+		=> CaptureNow().Files.Should().BeEmpty();
 
 	[Fact]
 	public void Capture_StopsKeepingTextOnceItsBudgetIsSpent()
@@ -83,7 +83,7 @@ public class DeliveredChangeTests : TestWithOutput, IDisposable
 	{
 		var outcome = new AiChangeOutcome(AiChangeOutcomeKind.Merged, "Merged pull request #7.", 7);
 
-		var delivered = DeliveredChange.Capture(_reader, _root).WithOutcome(outcome, "panoramicdata/Sample.Api");
+		var delivered = CaptureNow().WithOutcome(outcome, "panoramicdata/Sample.Api");
 
 		delivered.PullRequestUrl.Should().Be("https://github.com/panoramicdata/Sample.Api/pull/7");
 		delivered.Summary.Should().Be("Merged pull request #7.");
@@ -91,16 +91,20 @@ public class DeliveredChangeTests : TestWithOutput, IDisposable
 
 	[Fact]
 	public void WithOutcome_HasNoLinkWhenNoPullRequestWasOpened()
-		=> DeliveredChange.Capture(_reader, _root)
-			.WithOutcome(new AiChangeOutcome(AiChangeOutcomeKind.LocalGateFailed, "The tests did not pass."), "o/r")
-			.PullRequestUrl.Should().BeNull();
+	{
+		var outcome = new AiChangeOutcome(AiChangeOutcomeKind.LocalGateFailed, "The tests did not pass.");
+
+		CaptureNow().WithOutcome(outcome, "o/r").PullRequestUrl.Should().BeNull();
+	}
 
 	[Fact]
 	public void WithOutcome_AddsTheSummaryAndThePullRequestLink()
 	{
-		var delivered = DeliveredChange.Capture(_reader, _root).WithOutcome("Merged pull request #7.", "https://github.com/o/r/pull/7");
+		var delivered = CaptureNow().WithOutcome("Merged pull request #7.", "https://github.com/o/r/pull/7");
 
 		delivered.Summary.Should().Be("Merged pull request #7.");
 		delivered.PullRequestUrl.Should().Be("https://github.com/o/r/pull/7");
 	}
+
+	private DeliveredChange CaptureNow() => DeliveredChange.Capture(_reader, _root);
 }

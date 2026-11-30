@@ -44,14 +44,8 @@ public partial class LocalRepoService
 	/// </summary>
 	public async Task<string?> GetCurrentBranchAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
-		{
-			return null;
-		}
-
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
-		return exitCode == 0 ? output.Trim() : null;
+		var output = await GitOutputAsync(repoIdentity, ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
+		return output?.Trim();
 	}
 
 	/// <summary>
@@ -64,15 +58,7 @@ public partial class LocalRepoService
 	/// </remarks>
 	public async Task<string?> GetHeadShaAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
-		{
-			return null;
-		}
-
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["rev-parse", "HEAD"], cancellationToken).ConfigureAwait(false);
-
-		return exitCode == 0 && !string.IsNullOrWhiteSpace(output) ? output.Trim() : null;
+		return await GitTrimmedOutputAsync(repoIdentity, ["rev-parse", "HEAD"], cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -97,6 +83,32 @@ public partial class LocalRepoService
 
 		var (headExitCode, headOutput) = await RunCommandAsync(path, "git", ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], cancellationToken).ConfigureAwait(false);
 		return headExitCode == 0 ? BranchFromSymbolicRef(headOutput) : null;
+	}
+
+	/// <summary>
+	/// Runs git in a clone and returns its output, or null when there is no clone or git exits non-zero.
+	/// </summary>
+	private async Task<string?> GitOutputAsync(string repoIdentity, string[] args, CancellationToken cancellationToken)
+	{
+		var path = GetLocalPath(repoIdentity);
+		if (!Directory.Exists(path))
+		{
+			return null;
+		}
+
+		var (exitCode, output) = await RunCommandAsync(path, "git", args, cancellationToken).ConfigureAwait(false);
+
+		return exitCode == 0 ? output : null;
+	}
+
+	/// <summary>
+	/// As <see cref="GitOutputAsync"/>, but trimmed, and null when git printed nothing.
+	/// </summary>
+	private async Task<string?> GitTrimmedOutputAsync(string repoIdentity, string[] args, CancellationToken cancellationToken)
+	{
+		var output = await GitOutputAsync(repoIdentity, args, cancellationToken).ConfigureAwait(false);
+
+		return string.IsNullOrWhiteSpace(output) ? null : output.Trim();
 	}
 
 	private static string? HeadBranchFromRemoteShow(string showOutput)
@@ -160,14 +172,13 @@ public partial class LocalRepoService
 		int maxLines,
 		CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path) || maxLines <= 0)
+		if (maxLines <= 0)
 		{
 			return [];
 		}
 
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["status", "--porcelain"], cancellationToken).ConfigureAwait(false);
-		if (exitCode != 0 || string.IsNullOrWhiteSpace(output))
+		var output = await GitOutputAsync(repoIdentity, ["status", "--porcelain"], cancellationToken).ConfigureAwait(false);
+		if (string.IsNullOrWhiteSpace(output))
 		{
 			return [];
 		}
@@ -184,19 +195,7 @@ public partial class LocalRepoService
 	/// </summary>
 	public async Task<string?> GetLatestTagAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
-		{
-			return null;
-		}
-
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["describe", "--tags", "--abbrev=0"], cancellationToken).ConfigureAwait(false);
-		if (exitCode != 0 || string.IsNullOrWhiteSpace(output))
-		{
-			return null;
-		}
-
-		return output.Trim();
+		return await GitTrimmedOutputAsync(repoIdentity, ["describe", "--tags", "--abbrev=0"], cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -257,23 +256,12 @@ public partial class LocalRepoService
 	/// </remarks>
 	public async Task<bool?> HasUnpushedCommitsAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
-		{
-			return null;
-		}
-
 		// @{u} is the branch's own upstream, whatever it is called — not an assumption that it is
 		// origin/<same name>. A detached HEAD or a branch never pushed has none, and git exits
 		// non-zero, which is the null answer rather than a false one.
-		var (exitCode, output) = await RunCommandAsync(
-			path, "git", ["rev-list", "--count", "@{u}..HEAD"], cancellationToken).ConfigureAwait(false);
-		if (exitCode != 0 || !int.TryParse(output.Trim(), out var ahead))
-		{
-			return null;
-		}
+		var output = await GitOutputAsync(repoIdentity, ["rev-list", "--count", "@{u}..HEAD"], cancellationToken).ConfigureAwait(false);
 
-		return ahead > 0;
+		return int.TryParse(output?.Trim(), out var ahead) ? ahead > 0 : null;
 	}
 
 	/// <summary>
