@@ -96,6 +96,11 @@ public partial class WorkExecutors
 			return;
 		}
 
+		if (await IsPendingOnPullRequestAsync(row, result.RuleId, cancellationToken).ConfigureAwait(false))
+		{
+			return;
+		}
+
 		Say($"▶ Fixing {result.RuleId}...");
 
 		await RunStoppableFixAsync(

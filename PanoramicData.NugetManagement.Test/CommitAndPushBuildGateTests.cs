@@ -34,6 +34,10 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 
 	private readonly FakeGitHubWriteApi _github = new();
 
+	private readonly GovernancePullRequestCache _pullRequests = new(TimeProvider.System);
+
+	private FakeGovernancePullRequestSource _pending = new();
+
 	private string Clone => Path.Combine(_root, Owner, Name);
 
 	private string Origin => Path.Combine(Clone, Owner, Name);
@@ -152,8 +156,78 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		Git(Origin, "branch", "--list", "gov/*").Should().BeEmpty();
 	}
 
+	[Fact]
+	public async Task CommitAndPush_WhenEveryRuleIsPendingOnAnOpenPullRequest_OpensNothingAndSetsTheChangeAside()
+	{
+		var dashboard = CreateClone(AlwaysBuilds);
+		var row = Row();
+		var originBefore = Git(Origin, "rev-parse", "main");
+		_pending = new FakeGovernancePullRequestSource(new GovernancePullRequest(5, $"https://github.com/{Identity}/pull/5", "gov/20261127-120000-abc123", ["COM-01"]));
+		var lines = new List<string>();
+		await ApplyAsync(dashboard, row);
+
+		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), lines.Add, TestContext.Current.CancellationToken);
+
+		push.Success.Should().BeTrue("the fix is on its way to main, just not through a new pull request");
+		push.PendingPullRequests.Should().ContainSingle().Which.Number.Should().Be(5);
+		push.PullRequest.Should().BeNull();
+		_github.Calls.Should().BeEmpty("a second pull request for the same rule is the duplicate this prevents");
+		Git(Origin, "branch", "--list", "gov/*").Should().BeEmpty("no branch is pushed for a change already on a pull request");
+		Git(Origin, "rev-parse", "main").Should().Be(originBefore);
+		Git(Clone, "status", "--porcelain").Should().BeEmpty("the duplicate change would otherwise block the next fix");
+		Git(Clone, "stash", "list").Should().NotBeEmpty("the change is set aside, not thrown away");
+		row.RemediatedRuleIds.Should().BeEmpty();
+		lines.Should().Contain(line => line.Contains("pending pull request #5", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task CommitAndPush_WhenOnlySomeRulesArePending_DeliversEverything()
+	{
+		var dashboard = CreateClone(AlwaysBuilds);
+		var row = Row();
+		_pending = new FakeGovernancePullRequestSource(new GovernancePullRequest(5, $"https://github.com/{Identity}/pull/5", "gov/20261127-120000-abc123", ["CQ-05"]));
+		await ApplyAsync(dashboard, row);
+
+		var push = await PushAsync(dashboard, row);
+
+		push.PullRequest.Should().NotBeNull("COM-01 is not on any pull request yet");
+		push.PendingPullRequests.Should().BeEmpty();
+	}
+
+	[Fact]
+	public async Task CommitAndPush_WhenThePendingCheckFails_DeliversAnyway()
+	{
+		var dashboard = CreateClone(AlwaysBuilds);
+		var row = Row();
+		_pending = new FakeGovernancePullRequestSource { Throws = true };
+		var lines = new List<string>();
+		await ApplyAsync(dashboard, row);
+
+		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), lines.Add, TestContext.Current.CancellationToken);
+
+		push.PullRequest.Should().NotBeNull("a lookup that failed must not hold a fix back; a possible duplicate is the lesser harm");
+		lines.Should().Contain(line => line.Contains("secondary rate limit", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task CommitAndPush_RemembersThePullRequestItOpened()
+	{
+		var dashboard = CreateClone(AlwaysBuilds);
+		var row = Row();
+		await ApplyAsync(dashboard, row);
+
+		var push = await PushAsync(dashboard, row);
+		var lookup = await _pullRequests.FindAsync(new FakeGovernancePullRequestSource { Throws = true }, Identity, TestContext.Current.CancellationToken);
+
+		push.PullRequest.Should().NotBeNull();
+		lookup.PullRequests.Should().ContainSingle(pr => pr.Number == 7 && pr.RuleIds.Contains("COM-01"),
+			"the next sweep must see the rule as pending without waiting for GitHub's search to catch up");
+	}
+
+	private GovernancePullRequestCheck Check() => new(_pullRequests, _pending);
+
 	private Task<CommitAndPushOutcome> PushAsync(DashboardService dashboard, RepositoryDashboardRow row)
-		=> dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, null, TestContext.Current.CancellationToken);
+		=> dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), null, TestContext.Current.CancellationToken);
 
 	private static Task<List<string>> ApplyAsync(DashboardService dashboard, RepositoryDashboardRow row)
 		=> dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);

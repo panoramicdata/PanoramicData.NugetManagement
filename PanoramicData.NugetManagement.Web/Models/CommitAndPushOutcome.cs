@@ -1,3 +1,5 @@
+using PanoramicData.NugetManagement.Services;
+
 namespace PanoramicData.NugetManagement.Web.Models;
 
 /// <summary>
@@ -34,6 +36,16 @@ public sealed record CommitAndPushOutcome
 
 	/// <summary>The pull request the changes went to, or null when none was opened.</summary>
 	public PullRequestDelivery? PullRequest { get; init; }
+
+	/// <summary>
+	/// The open governance pull requests that already carry every rule this change applied, when that is
+	/// why nothing new was opened; otherwise empty.
+	/// </summary>
+	public IReadOnlyList<GovernancePullRequest> PendingPullRequests { get; init; } = [];
+
+	/// <summary>Every rule is already on an open governance pull request, so no second one was opened.</summary>
+	/// <param name="pullRequests">The pull requests carrying the rules.</param>
+	public static CommitAndPushOutcome Pending(IReadOnlyList<GovernancePullRequest> pullRequests) => new() { Success = true, PendingPullRequests = pullRequests };
 
 	/// <summary>The changes are on a pull request into main.</summary>
 	/// <param name="pullRequest">The pull request.</param>

@@ -124,10 +124,15 @@ public partial class LocalRepoService
 	}
 
 	/// <summary>
-	/// Brings a local repository up to date with its remote: fetch, then fast-forward. Never pushes;
-	/// local commits that origin lacks are reported and left for Commit &amp; push to deliver as a pull
-	/// request.
+	/// Brings a local repository up to date with its remote: fetch, then fast-forward. Never pushes
+	/// main; local commits that origin lacks are reported and left for Commit &amp; push to deliver as a
+	/// pull request.
 	/// </summary>
+	/// <remarks>
+	/// A main that has diverged from origin's, which a fast-forward can never fix, is first freed by
+	/// <see cref="RecoverStrandedMainAsync"/>: its own commits are pushed to a <c>gov/recovered-</c>
+	/// branch, and main goes back to origin's.
+	/// </remarks>
 	public async Task<(bool Success, string Output)> GitSyncAsync(
 		string repoIdentity,
 		Action<string>? onOutput,
@@ -140,6 +145,13 @@ public partial class LocalRepoService
 		if (!ok)
 		{
 			return (false, output);
+		}
+
+		// A main that has diverged cannot fast-forward; its own commits go to a branch on origin first.
+		var (proceed, recovery) = await RecoverStrandedMainAsync(path, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
+		if (!proceed)
+		{
+			return (false, recovery);
 		}
 
 		// Fast-forward only: a rebase would replay local commits, which only a pull request may deliver.
@@ -155,7 +167,7 @@ public partial class LocalRepoService
 			onOutput?.Invoke($"ℹ️ {ahead} local commit(s) are not on origin. Nothing was pushed: Commit & push will deliver them as a pull request.");
 		}
 
-		return (true, output);
+		return (true, recovery.Length == 0 ? output : $"{recovery}\n{output}");
 	}
 
 	private async Task<string> DescribeStagedChangeAsync(
