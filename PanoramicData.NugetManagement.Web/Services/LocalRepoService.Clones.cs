@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text.RegularExpressions;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Models;
@@ -18,14 +16,10 @@ public partial class LocalRepoService
 	/// </remarks>
 	public async Task<string?> GetOriginUrlAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
+		if (await RunGitInCloneAsync(repoIdentity, ["remote", "get-url", "origin"], cancellationToken).ConfigureAwait(false) is not var (exitCode, output))
 		{
 			return null;
 		}
-
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["remote", "get-url", "origin"], cancellationToken)
-			.ConfigureAwait(false);
 
 		return exitCode == 0 && !string.IsNullOrWhiteSpace(output) ? output.Trim() : null;
 	}
@@ -149,14 +143,17 @@ public partial class LocalRepoService
 	{
 		Directory.CreateDirectory(destination);
 
-		foreach (var file in Directory.EnumerateFiles(source))
+		foreach (var entry in Directory.EnumerateFileSystemEntries(source))
 		{
-			File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
-		}
-
-		foreach (var directory in Directory.EnumerateDirectories(source))
-		{
-			CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+			var target = Path.Combine(destination, Path.GetFileName(entry));
+			if (Directory.Exists(entry))
+			{
+				CopyDirectory(entry, target);
+			}
+			else
+			{
+				File.Copy(entry, target, overwrite: false);
+			}
 		}
 	}
 }

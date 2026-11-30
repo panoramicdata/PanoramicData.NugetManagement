@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text.RegularExpressions;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Models;
@@ -148,13 +146,11 @@ public partial class LocalRepoService
 	/// </summary>
 	public async Task<bool?> IsWorkingTreeCleanAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
+		if (await RunGitInCloneAsync(repoIdentity, ["status", "--porcelain"], cancellationToken).ConfigureAwait(false) is not var (exitCode, output))
 		{
 			return null;
 		}
 
-		var (exitCode, output) = await RunCommandAsync(path, "git", ["status", "--porcelain"], cancellationToken).ConfigureAwait(false);
 		if (exitCode != 0)
 		{
 			_logger.LogWarning("Failed to determine working tree cleanliness for {RepoName}. git status exit code: {ExitCode}", repoIdentity, exitCode);
@@ -271,27 +267,11 @@ public partial class LocalRepoService
 	/// </summary>
 	public async Task<bool?> IsSyncedWithOriginAsync(string repoIdentity, CancellationToken cancellationToken)
 	{
-		var path = GetLocalPath(repoIdentity);
-		if (!Directory.Exists(path))
+		// Fetch latest from origin, then read the current branch.
+		if (await FetchAndGetBranchAsync(repoIdentity, cancellationToken).ConfigureAwait(false) is not var (path, branch))
 		{
 			return null;
 		}
-
-		// Fetch latest from origin
-		var (fetchExit, _) = await RunCommandAsync(path, "git", ["fetch", "--prune"], cancellationToken).ConfigureAwait(false);
-		if (fetchExit != 0)
-		{
-			return null;
-		}
-
-		// Get current branch
-		var (branchExit, branchOutput) = await RunCommandAsync(path, "git", ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken).ConfigureAwait(false);
-		if (branchExit != 0)
-		{
-			return null;
-		}
-
-		var branch = branchOutput.Trim();
 
 		// Behind, then ahead of origin; either failing means the remote tracking branch may not exist.
 		var behind = await CountCommitsAsync(path, $"HEAD..origin/{branch}", cancellationToken).ConfigureAwait(false);
