@@ -6,7 +6,7 @@ using PanoramicData.NugetManagement.Web.Models;
 
 namespace PanoramicData.NugetManagement.Web.Services;
 
-public partial class NavTreeDataProvider
+internal static class NavTreeIssueBranch
 {
 	/// <summary>
 	/// Adds the Issues branch for one organisation: category → rule, the "dimensional flip" of the
@@ -20,7 +20,7 @@ public partial class NavTreeDataProvider
 	/// colour always has a visible cause beneath it. Grey only while nothing has been assessed at all,
 	/// when the branch has no children either.
 	/// </returns>
-	private static PackageHealthStatus AddIssueHierarchy(
+	internal static PackageHealthStatus AddIssueHierarchy(
 		List<NavItem> items,
 		string organization,
 		string issuesKey,
@@ -90,7 +90,7 @@ public partial class NavTreeDataProvider
 			Key = categoryKey,
 			Text = category.Category.ToString(),
 			ParentKey = issuesKey,
-			IconCss = GetIssueSeverityIcon(category.Severity),
+			IconCss = NavTreeDataProvider.GetIssueSeverityIcon(category.Severity),
 			View = NavView.IssueCategoryDetail,
 			Organization = organization,
 			Category = category.Category,
@@ -111,7 +111,7 @@ public partial class NavTreeDataProvider
 				Key = $"irule:{organization}:{category.Category}:{issueClass.RuleId}",
 				Text = $"{issueClass.RuleId} {issueClass.RuleName}",
 				ParentKey = categoryKey,
-				IconCss = GetRuleIcon(issueClass.Severity),
+				IconCss = NavTreeDataProvider.GetRuleIcon(issueClass.Severity),
 				View = NavView.IssueRuleDetail,
 				Organization = organization,
 				Category = category.Category,

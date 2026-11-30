@@ -172,7 +172,7 @@ public partial class NavTreeDataProvider : DataProviderBase<NavItem>
 		// The Issues branch is built before the organisation node it hangs off, because that node is
 		// coloured by the worst of the two branches and NavItem is immutable once created.
 		var issuesItems = new List<NavItem>();
-		var issuesStatus = AddIssueHierarchy(issuesItems, organization, issuesKey, orgKey, countedRows);
+		var issuesStatus = NavTreeIssueBranch.AddIssueHierarchy(issuesItems, organization, issuesKey, orgKey, countedRows);
 
 		var orgStatus = NavHealthRollup.Worst(reposStatus, issuesStatus);
 

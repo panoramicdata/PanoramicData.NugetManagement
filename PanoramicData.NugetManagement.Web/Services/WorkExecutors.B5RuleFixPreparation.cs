@@ -196,7 +196,7 @@ public sealed partial class WorkExecutors
 		// A rule graded on the published branch cannot answer whether this clone improved, so the
 		// loop is told to stop asking it. Retrying is pointless for the same reason: the correction
 		// fed back would be the same sentence every time.
-		fix.RemotelyGraded = IsRemotelyGraded(fix.RuleId);
+		fix.RecordRemotelyGraded(IsRemotelyGraded(fix.RuleId));
 		fix.VerifyTests = fix.RemotelyGraded && !fix.CoverageMode && !fix.BuildWasBroken;
 
 		if (!fix.VerifyTests)
