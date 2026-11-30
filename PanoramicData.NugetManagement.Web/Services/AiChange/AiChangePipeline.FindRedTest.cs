@@ -61,6 +61,14 @@ public partial class AiChangePipeline
 	{
 		var changed = await git.ChangedFilesAsync(cancellationToken).ConfigureAwait(false);
 
+		var refusal = CheckChangedPaths(changed)
+			?? await RunBuildAndTestsAsync(redFilter, cancellationToken).ConfigureAwait(false);
+
+		return refusal ?? await CheckChangedLineCoverageAsync(changed, cancellationToken).ConfigureAwait(false);
+	}
+
+	private GateResult? CheckChangedPaths(IReadOnlyList<ChangedFileLines> changed)
+	{
 		var rejected = changed.FirstOrDefault(file => !options.Limits.IsAllowedPath(file.Path));
 
 		if (rejected is not null)
@@ -70,11 +78,13 @@ public partial class AiChangePipeline
 
 		var productionPaths = changed.Count(file => !options.Limits.IsTestPath(file.Path));
 
-		if (productionPaths > options.Limits.MaxPaths)
-		{
-			return new GateResult(false, "path cap", $"{productionPaths} files changed, and at most {options.Limits.MaxPaths} may be.");
-		}
+		return productionPaths > options.Limits.MaxPaths
+			? new GateResult(false, "path cap", $"{productionPaths} files changed, and at most {options.Limits.MaxPaths} may be.")
+			: null;
+	}
 
+	private async Task<GateResult?> RunBuildAndTestsAsync(string? redFilter, CancellationToken cancellationToken)
+	{
 		var build = await tests.BuildAsync(cancellationToken).ConfigureAwait(false);
 
 		if (!build.Succeeded)
@@ -94,11 +104,11 @@ public partial class AiChangePipeline
 
 		var all = await tests.RunAllAsync(cancellationToken).ConfigureAwait(false);
 
-		if (!all.Passed)
-		{
-			return new GateResult(false, "tests", Tail(all.Output));
-		}
+		return all.Passed ? null : new GateResult(false, "tests", Tail(all.Output));
+	}
 
+	private async Task<GateResult> CheckChangedLineCoverageAsync(IReadOnlyList<ChangedFileLines> changed, CancellationToken cancellationToken)
+	{
 		// Production code only. A test file's own lines run by definition, and pooled with the production
 		// lines they would carry untested code over the bar.
 		var code = changed.Where(file => IsCode(file.Path) && !options.Limits.IsTestPath(file.Path)).ToList();
@@ -119,4 +129,4 @@ public partial class AiChangePipeline
 
 		return new GateResult(coverage.Passed, coverage.Passed ? null : "coverage", coverage.Message);
 	}
-}
+}

@@ -25,19 +25,7 @@ public static partial class DuplicationMeasurement
 			return null;
 		}
 
-		var files = new List<FileTokens>();
-
-		foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
-		{
-			var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-
-			if (IsExcluded(relative))
-			{
-				continue;
-			}
-
-			files.Add(Tokenise(relative, File.ReadAllText(path)));
-		}
+		var files = TokeniseClone(root);
 
 		var targetFile = files.FirstOrDefault(file => string.Equals(file.RelativePath, target, StringComparison.OrdinalIgnoreCase));
 
@@ -46,28 +34,23 @@ public static partial class DuplicationMeasurement
 			return new DuplicationReport(0, 0, 0, []);
 		}
 
-		// Every window of minTokens tokens, by hash, across the whole repository.
-		var windows = new Dictionary<long, List<(int File, int Position)>>();
-
-		for (var f = 0; f < files.Count; f++)
-		{
-			var hashes = WindowHashes(files[f].Tokens, minTokens);
-
-			for (var p = 0; p < hashes.Length; p++)
-			{
-				if (!windows.TryGetValue(hashes[p], out var list))
-				{
-					windows[hashes[p]] = list = [];
-				}
-
-				list.Add((f, p));
-			}
-		}
-
-		var targetIndex = files.IndexOf(targetFile);
-		var targetHashes = WindowHashes(targetFile.Tokens, minTokens);
 		var duplicated = new bool[targetFile.Tokens.Length];
 		var peerOfToken = new (string File, int Line)?[targetFile.Tokens.Length];
+		MarkRepeats(files, IndexWindows(files, minTokens), targetFile, minTokens, duplicated, peerOfToken);
+
+		return Summarise(targetFile, duplicated, peerOfToken);
+	}
+
+	private static void MarkRepeats(
+		List<FileTokens> files,
+		Dictionary<long, List<(int File, int Position)>> windows,
+		FileTokens targetFile,
+		int minTokens,
+		bool[] duplicated,
+		(string File, int Line)?[] peerOfToken)
+	{
+		var targetIndex = files.IndexOf(targetFile);
+		var targetHashes = WindowHashes(targetFile.Tokens, minTokens);
 
 		for (var p = 0; p < targetHashes.Length; p++)
 		{
@@ -89,7 +72,47 @@ public static partial class DuplicationMeasurement
 				break;
 			}
 		}
+	}
 
-		return Summarise(targetFile, duplicated, peerOfToken);
+	private static List<FileTokens> TokeniseClone(string root)
+	{
+		var files = new List<FileTokens>();
+
+		foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+		{
+			var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+
+			if (IsExcluded(relative))
+			{
+				continue;
+			}
+
+			files.Add(Tokenise(relative, File.ReadAllText(path)));
+		}
+
+		return files;
+	}
+
+	/// <summary>Every window of minTokens tokens, by hash, across the whole repository.</summary>
+	private static Dictionary<long, List<(int File, int Position)>> IndexWindows(List<FileTokens> files, int minTokens)
+	{
+		var windows = new Dictionary<long, List<(int File, int Position)>>();
+
+		for (var f = 0; f < files.Count; f++)
+		{
+			var hashes = WindowHashes(files[f].Tokens, minTokens);
+
+			for (var p = 0; p < hashes.Length; p++)
+			{
+				if (!windows.TryGetValue(hashes[p], out var list))
+				{
+					windows[hashes[p]] = list = [];
+				}
+
+				list.Add((f, p));
+			}
+		}
+
+		return windows;
 	}
 }

@@ -86,49 +86,64 @@ public partial class DashboardService
 		return success;
 	}
 
-	private async Task<bool> EnsureClonedAsync(RepositoryDashboardRow row, string repoIdentity, Action<string>? onOutput, CancellationToken cancellationToken)
+	/// <summary>
+	/// Commits all local changes to a governance branch, pushes the branch and opens a pull request into
+	/// main that GitHub merges once the required checks pass. Main itself is never pushed.
+	/// Does not change the row status (preserves current workflow state).
+	/// </summary>
+	/// <remarks>
+	/// Refuses, and reverts the uncommitted changes, when the clone does not build with them. The token
+	/// stops the checks and the build only; the delivery itself is never cancelled.
+	/// </remarks>
+	/// <param name="row">The repository.</param>
+	/// <param name="commitMessage">The commit subject.</param>
+	/// <param name="github">Opens and merges the pull request.</param>
+	/// <param name="onOutput">Receives progress, including the pull request's URL.</param>
+	/// <param name="cancellationToken">Stops the checks and the build.</param>
+	public async Task<CommitAndPushOutcome> CommitAndPushAsync(
+		RepositoryDashboardRow row,
+		string commitMessage,
+		IGitHubWriteApi github,
+		Action<string>? onOutput,
+		CancellationToken cancellationToken)
 	{
-		if (!_localRepo.IsClonedLocally(repoIdentity))
+		var repoIdentity = RepoIdentity(row);
+		if (repoIdentity is null)
 		{
-			return await CloneAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
+			var reason = $"No repository is known for {row.RepositoryFullName}, so there is nothing to push to.";
+			onOutput?.Invoke($"❌ {reason}");
+			return CommitAndPushOutcome.Refused(reason);
 		}
 
-		if (await VerifyLocalCloneAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false) is null)
+		// The last line of defence, and the one that matters most: everything before this is local and
+		// recoverable, whereas a push is not. Each guard's reason travels back so the caller can put it
+		// in front of the user, rather than leaving it in a console they may not have open.
+		var identityRefusal = await VerifyLocalCloneAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
+		if (identityRefusal is not null)
 		{
-			return true;
+			return CommitAndPushOutcome.Refused(identityRefusal);
 		}
 
-		// An existing folder of the right name holding the wrong repository: syncing it would pull
-		// somebody else's history into what this row believes is its checkout.
-		row.Status = PackageStatus.Error;
-		row.StatusMessage = "Local folder holds a different repository.";
-		return false;
-	}
-
-	private async Task<bool> CloneAsync(RepositoryDashboardRow row, string repoIdentity, Action<string>? onOutput, CancellationToken cancellationToken)
-	{
-		var cloneUrl = BuildCloneUrl(row);
-		if (cloneUrl is null)
+		var staleRefusal = await VerifyNotBehindOriginAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
+		if (staleRefusal is not null)
 		{
-			row.Status = PackageStatus.Error;
-			row.StatusMessage = "No repository known for this package.";
-			onOutput?.Invoke($"❌ {row.RepositoryFullName}: no repository is known for this package, so there is nothing to clone.");
-			return false;
+			return CommitAndPushOutcome.Refused(staleRefusal);
 		}
 
-		onOutput?.Invoke($"Cloning {row.RepositoryFullName}...");
-		var (cloneSuccess, cloneOutput) = await _localRepo.CloneAsync(cloneUrl, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
-		if (!cloneSuccess)
+		var buildRefusal = await VerifyChangesBuildAsync(row, repoIdentity, onOutput, cancellationToken).ConfigureAwait(false);
+		if (buildRefusal is not null)
 		{
-			row.Status = PackageStatus.Error;
-			row.StatusMessage = "Git sync failed.";
-			onOutput?.Invoke(cloneOutput);
-			return false;
+			if (buildRefusal.ChangesReverted)
+			{
+				row.RemediatedRuleIds.Clear();
+			}
+
+			return buildRefusal;
 		}
 
-		row.IsClonedLocally = true;
-		row.LocalPath = _localRepo.GetLocalPath(repoIdentity);
-		onOutput?.Invoke($"Cloned to {row.LocalPath}");
-		return true;
+		// Not cancellable: a push killed mid-ref-update cannot be tidied up afterwards.
+		var delivery = await _localRepo.CommitToPullRequestBranchAsync(repoIdentity, commitMessage, [.. row.RemediatedRuleIds], onOutput, CancellationToken.None).ConfigureAwait(false);
+
+		return await FinishDeliveryAsync(row, repoIdentity, delivery, github, onOutput, cancellationToken).ConfigureAwait(false);
 	}
 }
