@@ -27,7 +27,7 @@ public class IssueFixSnapshotTests(ITestOutputHelper output) : TestWithOutput(ou
 
 	public void Dispose()
 	{
-		B2GitTestSupport.DeleteTree(_root);
+		B1GitHarness.DeleteTreeQuietly(_root);
 		GC.SuppressFinalize(this);
 	}
 

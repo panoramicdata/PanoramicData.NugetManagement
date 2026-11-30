@@ -11,7 +11,7 @@ namespace PanoramicData.NugetManagement.Test;
 /// </summary>
 public abstract class B2NavTreeTestBase(ITestOutputHelper output) : TestWithOutput(output), IDisposable
 {
-	private readonly string _directory = B2GitTestSupport.NewRoot();
+	private readonly string _directory = B1GitHarness.NewRoot();
 
 	/// <summary>
 	/// A provider over the given rows, with the optional unmanaged packages and work lanes.
@@ -61,7 +61,7 @@ public abstract class B2NavTreeTestBase(ITestOutputHelper output) : TestWithOutp
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		B2GitTestSupport.DeleteTree(_directory);
+		B1GitHarness.DeleteTreeQuietly(_directory);
 		GC.SuppressFinalize(this);
 	}
 }

@@ -107,3 +107,59 @@ internal abstract class B1IssueWriteApi : IGitHubWriteApi
 		throw new NotSupportedException();
 	}
 }
+
+/// <summary>
+/// A read port answering with a fixed set of open issues, so a test can state "this gap has
+/// already been raised" without writing anything first.
+/// </summary>
+internal sealed class B3FakeReadApi(params GitHubOpenItem[] openItems) : B1EmptyIssueApi
+{
+	public override Task<IReadOnlyList<GitHubOpenItem>> GetOpenItemsAsync(
+		string owner, string name, CancellationToken cancellationToken)
+	{
+		FakeArguments.Accept(owner, name, cancellationToken);
+		return Task.FromResult<IReadOnlyList<GitHubOpenItem>>(openItems);
+	}
+}
+
+/// <summary>A write port that records every create, body update and close instead of making it.</summary>
+internal sealed class B3RecordingWriteApi : B1IssueWriteApi
+{
+	public List<(string Repository, string Title, string Body)> Created { get; } = [];
+
+	public List<(int Number, string Body)> BodyUpdates { get; } = [];
+
+	public List<int> ClosedIssues { get; } = [];
+
+	public override Task<int> CreateIssueAsync(
+		string owner, string name, string title, string body,
+		IReadOnlyList<string> labels, CancellationToken cancellationToken)
+	{
+		FakeArguments.Accept(labels, cancellationToken);
+		lock (Created)
+		{
+			Created.Add(($"{owner}/{name}", title, body));
+			return Task.FromResult(100 + Created.Count);
+		}
+	}
+
+	public override Task UpdateIssueBodyAsync(
+		string owner, string name, int number, string body, CancellationToken cancellationToken)
+	{
+		FakeArguments.Accept(owner, name, cancellationToken);
+		lock (BodyUpdates)
+		{
+			BodyUpdates.Add((number, body));
+		}
+
+		return Task.CompletedTask;
+	}
+
+	public override Task CloseIssueAsync(
+		string owner, string name, int number, CancellationToken cancellationToken)
+	{
+		FakeArguments.Accept(owner, name, cancellationToken);
+		ClosedIssues.Add(number);
+		return Task.CompletedTask;
+	}
+}
