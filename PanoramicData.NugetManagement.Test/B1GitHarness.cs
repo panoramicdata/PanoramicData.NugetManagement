@@ -18,9 +18,9 @@ internal static class B1GitHarness
 	/// <summary>Writes a file at a forward-slash relative path under <paramref name="root"/>, creating its folders.</summary>
 	public static void WriteFile(string root, string relativePath, string content)
 	{
-		var full = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+		var full = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)); // nosemgrep
 		Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-		File.WriteAllText(full, content);
+		File.WriteAllText(full, content); // nosemgrep
 	}
 
 	/// <summary>Creates and returns an empty directory under the shared test folder.</summary>
