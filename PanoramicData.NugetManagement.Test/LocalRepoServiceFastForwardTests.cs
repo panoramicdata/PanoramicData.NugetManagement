@@ -13,10 +13,7 @@ public class LocalRepoServiceFastForwardTests(ITestOutputHelper output) : TestWi
 {
 	private const string Identity = "panoramicdata/Example";
 
-	private readonly string _root = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
+	private readonly string _root = B2GitTestSupport.NewRoot();
 
 	private string Origin => Path.Combine(_root, "origin.git");
 
@@ -121,38 +118,12 @@ public class LocalRepoServiceFastForwardTests(ITestOutputHelper output) : TestWi
 	}
 
 	private static string Git(string workingDirectory, params string[] arguments)
-	{
-		var (exitCode, output) = LocalRepoService
-			.RunCommandAsync(workingDirectory, "git", arguments, CancellationToken.None)
-			.GetAwaiter()
-			.GetResult();
-
-		return exitCode == 0
-			? output.Trim()
-			: throw new InvalidOperationException($"git {string.Join(' ', arguments)} failed: {output}");
-	}
+		=> B2GitTestSupport.Git(workingDirectory, arguments);
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		try
-		{
-			if (Directory.Exists(_root))
-			{
-				// Git marks its object files read-only, which Directory.Delete will not remove.
-				foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-				{
-					File.SetAttributes(file, FileAttributes.Normal);
-				}
-
-				Directory.Delete(_root, recursive: true);
-			}
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
+		B2GitTestSupport.DeleteTree(_root);
 		GC.SuppressFinalize(this);
 	}
 }

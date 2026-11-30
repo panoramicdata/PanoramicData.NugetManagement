@@ -33,6 +33,17 @@ public class GovernanceLedgerTests(ITestOutputHelper output) : TestWithOutput(ou
 	private GovernanceLedger NewLedger(FixedClock? clock = null, string? policyHash = null)
 		=> new(_folder, () => policyHash, clock);
 
+	private GovernanceLedger NewLedgerWithEntries(params string[] actions)
+	{
+		var ledger = NewLedger();
+		foreach (var action in actions)
+		{
+			ledger.Append("autopilot", action, null, null, null);
+		}
+
+		return ledger;
+	}
+
 	private string OnlyFile() => Directory.EnumerateFiles(_folder, "ledger-*.jsonl").Single();
 
 	[Fact]
@@ -90,10 +101,7 @@ public class GovernanceLedgerTests(ITestOutputHelper output) : TestWithOutput(ou
 	[Fact]
 	public void Verify_DetectsADeletedEntry()
 	{
-		var ledger = NewLedger();
-		ledger.Append("autopilot", "a", null, null, null);
-		ledger.Append("autopilot", "b", null, null, null);
-		ledger.Append("autopilot", "c", null, null, null);
+		var ledger = NewLedgerWithEntries("a", "b", "c");
 
 		var lines = File.ReadAllLines(OnlyFile());
 		File.WriteAllLines(OnlyFile(), [lines[0], lines[2]]);
@@ -108,10 +116,7 @@ public class GovernanceLedgerTests(ITestOutputHelper output) : TestWithOutput(ou
 	[Fact]
 	public void Verify_DetectsReorderedEntries()
 	{
-		var ledger = NewLedger();
-		ledger.Append("autopilot", "a", null, null, null);
-		ledger.Append("autopilot", "b", null, null, null);
-		ledger.Append("autopilot", "c", null, null, null);
+		var ledger = NewLedgerWithEntries("a", "b", "c");
 
 		var lines = File.ReadAllLines(OnlyFile());
 		File.WriteAllLines(OnlyFile(), [lines[0], lines[2], lines[1]]);

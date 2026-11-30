@@ -31,15 +31,7 @@ public sealed class LocalRepoAiChangeGitTests : TestWithOutput, IDisposable
 		Configure(_clone);
 	}
 
-	public void Dispose()
-	{
-		foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
-		{
-			File.SetAttributes(file, FileAttributes.Normal);
-		}
-
-		Directory.Delete(_root, recursive: true);
-	}
+	public void Dispose() => B2GitTestSupport.DeleteTree(_root);
 
 	private static void Configure(string directory)
 	{

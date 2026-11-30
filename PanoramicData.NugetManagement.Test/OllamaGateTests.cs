@@ -10,21 +10,7 @@ public class OllamaGateTests(ITestOutputHelper output) : TestWithOutput(output)
 	[Fact]
 	public async Task WithAGateOfOne_OnlyOneSessionRunsAtATime()
 	{
-		var gate = new OllamaGate(() => 1);
-		var concurrent = 0;
-		var peak = 0;
-
-		await Task.WhenAll(Enumerable.Range(0, 12).Select(async _ =>
-		{
-			using var _held = await gate
-				.EnterAsync(TestContext.Current.CancellationToken)
-				.ConfigureAwait(false);
-
-			var now = Interlocked.Increment(ref concurrent);
-			InterlockedMax(ref peak, now);
-			await Task.Delay(5, TestContext.Current.CancellationToken).ConfigureAwait(false);
-			Interlocked.Decrement(ref concurrent);
-		})).ConfigureAwait(true);
+		var peak = await PeakConcurrencyAsync(permits: 1, sessions: 12);
 
 		peak.Should().Be(1, "the default exists because one box serving one model wants one caller");
 	}
@@ -32,21 +18,7 @@ public class OllamaGateTests(ITestOutputHelper output) : TestWithOutput(output)
 	[Fact]
 	public async Task WithAGateOfThree_NoMoreThanThreeRunAtOnce()
 	{
-		var gate = new OllamaGate(() => 3);
-		var concurrent = 0;
-		var peak = 0;
-
-		await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
-		{
-			using var _held = await gate
-				.EnterAsync(TestContext.Current.CancellationToken)
-				.ConfigureAwait(false);
-
-			var now = Interlocked.Increment(ref concurrent);
-			InterlockedMax(ref peak, now);
-			await Task.Delay(5, TestContext.Current.CancellationToken).ConfigureAwait(false);
-			Interlocked.Decrement(ref concurrent);
-		})).ConfigureAwait(true);
+		var peak = await PeakConcurrencyAsync(permits: 3, sessions: 20);
 
 		peak.Should().BeLessThanOrEqualTo(3);
 		peak.Should().BeGreaterThan(1, "a gate that serialises everything regardless of setting is not a gate");
@@ -102,6 +74,26 @@ public class OllamaGateTests(ITestOutputHelper output) : TestWithOutput(output)
 
 		await act.Should().ThrowAsync<OperationCanceledException>(
 			"stopping a queued AI item must not wait for the GPU to free up").ConfigureAwait(true);
+	}
+
+	private static async Task<int> PeakConcurrencyAsync(int permits, int sessions)
+	{
+		var gate = new OllamaGate(() => permits);
+		var concurrent = 0;
+		var peak = 0;
+
+		await Task.WhenAll(Enumerable.Range(0, sessions).Select(async _ =>
+		{
+			using var _held = await gate
+				.EnterAsync(TestContext.Current.CancellationToken)
+				.ConfigureAwait(false);
+
+			InterlockedMax(ref peak, Interlocked.Increment(ref concurrent));
+			await Task.Delay(5, TestContext.Current.CancellationToken).ConfigureAwait(false);
+			Interlocked.Decrement(ref concurrent);
+		})).ConfigureAwait(true);
+
+		return peak;
 	}
 
 	private static void InterlockedMax(ref int target, int value)

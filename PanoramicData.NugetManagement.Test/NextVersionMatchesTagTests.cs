@@ -115,26 +115,15 @@ public class NextVersionMatchesTagTests(ITestOutputHelper output) : TestWithOutp
 
 	[Fact]
 	public async Task ShouldPass_WhenTheRepositoryPublishesNothing()
-	{
-		var context = CreateContext(
-			latestTag: "10.1.12",
-			nextVersion: "10.1.14",
-			options: new RepoOptions { IsPackable = false });
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
-
-		result.Passed.Should().BeTrue();
-	}
+		=> (await Rule().EvaluateAsync(
+			CreateContext(latestTag: "10.1.12", nextVersion: "10.1.14", options: new RepoOptions { IsPackable = false }),
+			CancellationToken.None))
+			.Passed.Should().BeTrue();
 
 	[Fact]
 	public async Task ShouldToleratePrefixedTags()
-	{
-		var context = CreateContext(latestTag: "v1.0.43", nextVersion: "1.0.43");
-
-		var result = await Rule().EvaluateAsync(context, CancellationToken.None);
-
-		result.Passed.Should().BeTrue("a leading v is a tag convention, not a different version");
-	}
+		=> (await Rule().EvaluateAsync(CreateContext(latestTag: "v1.0.43", nextVersion: "1.0.43"), CancellationToken.None))
+			.Passed.Should().BeTrue("a leading v is a tag convention, not a different version");
 
 	[Fact]
 	public async Task ShouldNotApply_WhenTheTagIsNotAVersion()

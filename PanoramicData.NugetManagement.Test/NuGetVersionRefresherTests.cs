@@ -16,8 +16,7 @@ public class NuGetVersionRefresherTests(ITestOutputHelper output) : TestWithOutp
 	[Fact]
 	public async Task ShouldRecordEveryPackageItLooksUp()
 	{
-		var cache = new NuGetVersionCache(null);
-		var refresher = Refresher(cache, (_, _) => Task.FromResult<(string, DateTimeOffset)?>(("3.0.43", _published)));
+		var (cache, refresher) = CacheAndRefresherReturning("3.0.43");
 
 		await refresher.RefreshAsync(["Codacy.Api", "Octokit"], TestContext.Current.CancellationToken);
 
@@ -28,8 +27,7 @@ public class NuGetVersionRefresherTests(ITestOutputHelper output) : TestWithOutp
 	[Fact]
 	public async Task ShouldReportHowManyPackagesActuallyChanged()
 	{
-		var cache = new NuGetVersionCache(null);
-		var refresher = Refresher(cache, (_, _) => Task.FromResult<(string, DateTimeOffset)?>(("3.0.43", _published)));
+		var (cache, refresher) = CacheAndRefresherReturning("3.0.43");
 
 		await refresher.RefreshAsync(["Codacy.Api"], TestContext.Current.CancellationToken);
 
@@ -118,6 +116,12 @@ public class NuGetVersionRefresherTests(ITestOutputHelper output) : TestWithOutp
 		await sweep.ConfigureAwait(true);
 
 		Volatile.Read(ref started).Should().Be(4, "the whole sweep completes once its slots have arrived");
+	}
+
+	private static (NuGetVersionCache Cache, NuGetVersionRefresher Refresher) CacheAndRefresherReturning(string version)
+	{
+		var cache = new NuGetVersionCache(null);
+		return (cache, Refresher(cache, (_, _) => Task.FromResult<(string, DateTimeOffset)?>((version, _published))));
 	}
 
 	private static async Task WaitForAsync(Func<bool> condition)

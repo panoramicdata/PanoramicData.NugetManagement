@@ -1,6 +1,4 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using PanoramicData.NugetManagement.Models;
+﻿using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
 
@@ -19,13 +17,8 @@ namespace PanoramicData.NugetManagement.Test;
 /// The Web project has no bUnit reference, so the switch cannot be exercised by rendering it. This
 /// reads the source instead, which is enough to catch a missing case.
 /// </remarks>
-public class NavViewCoverageTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class NavViewCoverageTests(ITestOutputHelper output) : B2NavTreeTestBase(output)
 {
-	private readonly string _temporaryDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
-
 	[Fact]
 	public void EveryViewTheTreeCanSelectShouldBeRenderedSomewhere()
 	{
@@ -259,42 +252,5 @@ public class NavViewCoverageTests(ITestOutputHelper output) : TestWithOutput(out
 		};
 	}
 
-	private List<NavItem> BuildTree()
-	{
-		var rows = SampleRows();
-
-		Directory.CreateDirectory(_temporaryDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_temporaryDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(
-				settings,
-				NullLogger<RuntimeSettingsService>.Instance,
-				Path.Combine(_temporaryDirectory, "runtime-settings.json")),
-			settings, null).BuildNavItems();
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			if (Directory.Exists(_temporaryDirectory))
-			{
-				Directory.Delete(_temporaryDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
-		GC.SuppressFinalize(this);
-	}
+	private List<NavItem> BuildTree() => BuildNavItems(SampleRows());
 }

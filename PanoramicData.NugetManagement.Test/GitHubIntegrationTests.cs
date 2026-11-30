@@ -83,19 +83,27 @@ public class GitHubIntegrationTests : TestWithOutput
 			}
 		}
 
-		foreach (var graced in failures.Where(r => _graceDependentRuleIds.Contains(r.RuleId)))
+		ReportDriftAndAssertNoneEnforced(failures);
+	}
+
+	private void ReportDriftAndAssertNoneEnforced(List<RuleResult> failures)
+	{
+		var enforced = new List<RuleResult>();
+		foreach (var failure in failures)
 		{
-			Output.WriteLine($"[grace] {graced.RuleId}: {graced.Message}");
+			var tag = _graceDependentRuleIds.Contains(failure.RuleId) ? "grace"
+				: _externallyMeasuredRuleIds.Contains(failure.RuleId) ? "external"
+				: null;
+			if (tag is null)
+			{
+				enforced.Add(failure);
+				continue;
+			}
+
+			Output.WriteLine($"[{tag}] {failure.RuleId}: {failure.Message}");
 		}
 
-		foreach (var external in failures.Where(r => _externallyMeasuredRuleIds.Contains(r.RuleId)))
-		{
-			Output.WriteLine($"[external] {external.RuleId}: {external.Message}");
-		}
-
-		failures
-			.Where(r => !_graceDependentRuleIds.Contains(r.RuleId) && !_externallyMeasuredRuleIds.Contains(r.RuleId))
-			.Should().BeEmpty("the live panoramicdata/PanoramicData.NugetManagement repository should satisfy all assessment rules");
+		enforced.Should().BeEmpty("the live panoramicdata/PanoramicData.NugetManagement repository should satisfy all assessment rules");
 	}
 
 	[Fact]

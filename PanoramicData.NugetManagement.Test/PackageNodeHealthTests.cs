@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Web.Models;
 using PanoramicData.NugetManagement.Web.Services;
 
@@ -14,13 +12,8 @@ namespace PanoramicData.NugetManagement.Test;
 /// exactly the tag looked the same as one nothing was known about. Grey has one meaning in this tree
 /// and it is "unknown"; a package known to be in step earns green.
 /// </remarks>
-public class PackageNodeHealthTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class PackageNodeHealthTests(ITestOutputHelper output) : B2NavTreeTestBase(output)
 {
-	private readonly string _temporaryDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
-
 	private const string _repository = "panoramicdata/Athonet.Api";
 
 	[Fact]
@@ -81,38 +74,6 @@ public class PackageNodeHealthTests(ITestOutputHelper output) : TestWithOutput(o
 			}
 		};
 
-		Directory.CreateDirectory(_temporaryDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_temporaryDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(
-				settings,
-				NullLogger<RuntimeSettingsService>.Instance,
-				Path.Combine(_temporaryDirectory, "runtime-settings.json")),
-			settings, null).BuildNavItems();
-	}
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			if (Directory.Exists(_temporaryDirectory))
-			{
-				Directory.Delete(_temporaryDirectory, recursive: true);
-			}
-		}
-		catch (IOException)
-		{
-			// A leftover temp directory is not worth failing a test over.
-		}
-
-		GC.SuppressFinalize(this);
+		return BuildNavItems(rows);
 	}
 }

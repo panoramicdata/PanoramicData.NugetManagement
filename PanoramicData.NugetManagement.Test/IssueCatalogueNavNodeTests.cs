@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using PanoramicData.NugetManagement.Models;
 using PanoramicData.NugetManagement.Services;
 using PanoramicData.NugetManagement.Web.Models;
@@ -11,7 +9,7 @@ namespace PanoramicData.NugetManagement.Test;
 /// Tests that the organisation's Issues branch lists the whole rule catalogue once anything has been
 /// assessed — a rule nothing fails is still shown, green — rather than only the rules with failures.
 /// </summary>
-public class IssueCatalogueNavNodeTests(ITestOutputHelper output) : TestWithOutput(output), IDisposable
+public class IssueCatalogueNavNodeTests(ITestOutputHelper output) : B2NavTreeTestBase(output)
 {
 	private const string _repo = "panoramicdata/Sample";
 
@@ -19,26 +17,6 @@ public class IssueCatalogueNavNodeTests(ITestOutputHelper output) : TestWithOutp
 	private const string _failingRuleId = "META-01";
 
 	private const AssessmentCategory _failingCategory = AssessmentCategory.ProjectMetadata;
-
-	private readonly string _cacheDirectory = Path.Combine(
-		Path.GetTempPath(),
-		"nugetmanagement-tests",
-		Guid.NewGuid().ToString("n"));
-
-	/// <inheritdoc />
-	public void Dispose()
-	{
-		try
-		{
-			Directory.Delete(_cacheDirectory, recursive: true);
-		}
-		catch (IOException)
-		{
-			// A locked temp file must not fail the test that produced it.
-		}
-
-		GC.SuppressFinalize(this);
-	}
 
 	/// <summary>
 	/// Builds the whole navigation tree over one repository, assessed or not. When assessed it holds a
@@ -77,18 +55,7 @@ public class IssueCatalogueNavNodeTests(ITestOutputHelper output) : TestWithOutp
 			}
 		};
 
-		Directory.CreateDirectory(_cacheDirectory);
-		var cache = new DashboardCacheService(
-			NullLogger<DashboardCacheService>.Instance,
-			Path.Combine(_cacheDirectory, "dashboard-cache.json"));
-		cache.SetRows(rows);
-
-		var settings = Options.Create(new AppSettings { NuGetOrganization = "panoramicdata" });
-
-		return new NavTreeDataProvider(
-			cache,
-			new RuntimeSettingsService(settings, NullLogger<RuntimeSettingsService>.Instance),
-			settings, null).BuildNavItems();
+		return BuildNavItems(rows);
 	}
 
 	private static List<NavItem> RuleNodes(List<NavItem> tree)

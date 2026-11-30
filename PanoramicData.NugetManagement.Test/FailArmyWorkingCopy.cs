@@ -102,18 +102,14 @@ internal sealed class FailArmyWorkingCopy : IDisposable
 		}
 	}
 
-	private static string? FindRepositoryRoot(string startingDirectory)
+	internal static string? FindRepositoryRoot(string startingDirectory)
 	{
-		var directory = startingDirectory;
-
-		while (directory is not null)
+		for (var directory = new DirectoryInfo(startingDirectory); directory is not null; directory = directory.Parent)
 		{
-			if (File.Exists(Path.Combine(directory, "PanoramicData.NugetManagement.slnx")))
+			if (File.Exists(Path.Combine(directory.FullName, "PanoramicData.NugetManagement.slnx")))
 			{
-				return directory;
+				return directory.FullName;
 			}
-
-			directory = Directory.GetParent(directory)?.FullName;
 		}
 
 		return null;
