@@ -73,30 +73,18 @@ public class DefaultBranchProtectionRemediationTests(ITestOutputHelper output) :
 	[Fact]
 	public async Task ShouldNotSetRequiredCheck_WhenNoPullRequestCheckHasAnAllowedName()
 	{
-		var gh = new FakeGh { PullRequestShas = Sha, CheckRunNames = "publish\nBuild and test\n" };
-
-		new DefaultBranchProtectionRemediation(gh.Run)
-			.Apply("ignored", await FailingResultAsync(), [], null);
-
-		gh.PropertyPatches.Should().ContainSingle()
-			.Which.Should().Contain("properties[][property_name]=main_protection");
+		await AssertOnlyMainProtectionIsSetAsync(new FakeGh { PullRequestShas = Sha, CheckRunNames = "publish\nBuild and test\n" });
 	}
 
 	[Fact]
 	public async Task ShouldKeepAnExistingRequiredCheck()
 	{
-		var gh = new FakeGh
+		await AssertOnlyMainProtectionIsSetAsync(new FakeGh
 		{
 			PropertiesBefore = "[{\"property_name\":\"required_check\",\"value\":\"unit\"}]",
 			PullRequestShas = Sha,
 			CheckRunNames = "build"
-		};
-
-		new DefaultBranchProtectionRemediation(gh.Run)
-			.Apply("ignored", await FailingResultAsync(), [], null);
-
-		gh.PropertyPatches.Should().ContainSingle()
-			.Which.Should().Contain("properties[][property_name]=main_protection");
+		});
 	}
 
 	[Fact]
@@ -170,6 +158,15 @@ public class DefaultBranchProtectionRemediationTests(ITestOutputHelper output) :
 			run => new DefaultBranchProtectionRemediation((dir, args) => run(dir, args)),
 			RuleId,
 			repository);
+
+	private static async Task AssertOnlyMainProtectionIsSetAsync(FakeGh gh)
+	{
+		new DefaultBranchProtectionRemediation(gh.Run)
+			.Apply("ignored", await FailingResultAsync().ConfigureAwait(true), [], null);
+
+		gh.PropertyPatches.Should().ContainSingle()
+			.Which.Should().Contain("properties[][property_name]=main_protection");
+	}
 
 	private static Task<Models.RuleResult> FailingResultAsync()
 		=> B3RemediationTestSupport.FailingResultAsync(RuleId, Repository);
