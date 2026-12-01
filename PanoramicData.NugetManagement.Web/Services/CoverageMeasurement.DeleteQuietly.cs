@@ -33,8 +33,8 @@ public static partial class CoverageMeasurement
 		if (outcome is null)
 		{
 			measurement.Passed = false;
-			measurement.Problem = $"{run.Project}'s tests were still running after {_testTimeout.TotalMinutes:0} minutes and were stopped. "
-				+ "A test that waits on a network service or a prompt is the usual cause.";
+			measurement.Report($"{run.Project}'s tests were still running after {_testTimeout.TotalMinutes:0} minutes and were stopped. "
+				+ "A test that waits on a network service or a prompt is the usual cause.");
 			return;
 		}
 
@@ -62,7 +62,7 @@ public static partial class CoverageMeasurement
 		}
 
 		measurement.Passed = false;
-		measurement.Problem = $"{run.Project} does not build. The errors are below; fix them before anything else.";
+		measurement.Report($"{run.Project} does not build. The errors are below; fix them before anything else.");
 		measurement.Tail.AddRange(buildText.Split('\n').Where(line => line.Contains(": error ", StringComparison.OrdinalIgnoreCase)).Distinct().Take(15));
 		return false;
 	}

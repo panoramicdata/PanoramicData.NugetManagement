@@ -43,7 +43,9 @@ public static partial class CoverageMeasurement
 
 		public List<string> Tail { get; } = [];
 
-		public string? Problem { get; set; }
+		public string? Problem { get; private set; }
+
+		public void Report(string problem) => Problem = problem;
 
 		public CoverageRun ToRun()
 		{

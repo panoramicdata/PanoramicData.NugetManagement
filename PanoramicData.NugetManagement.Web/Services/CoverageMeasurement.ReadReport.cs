@@ -19,11 +19,11 @@ public static partial class CoverageMeasurement
 			// Two different faults look the same from here. A run that failed never got as far as
 			// writing a report — a test file that does not compile is the usual cause, and blaming the
 			// collector for it sends a model off to edit project files instead of fixing its own test.
-			measurement.Problem = ok
+			measurement.Report(ok
 				? $"{run.Project} ran but wrote no coverage report. Its tests need a coverage collector "
 					+ "(Microsoft.Testing.Extensions.CodeCoverage for xunit.v3, coverlet.collector otherwise)."
 				: $"{run.Project} failed before it wrote a coverage report — most likely a test that does "
-					+ "not compile, or one that crashed. The end of its output is below.";
+					+ "not compile, or one that crashed. The end of its output is below.");
 			return;
 		}
 

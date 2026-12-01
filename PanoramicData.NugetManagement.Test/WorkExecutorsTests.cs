@@ -161,18 +161,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B
 	[Fact]
 	public async Task FixRuleAsync_WhenTheRepositoryIsNotActuallyCloned_WritesNothing()
 	{
-		var executors = CreateExecutors(out var cache);
-		var localPath = Path.Combine(Root, "panoramicdata", "does-not-exist");
-
-		cache.SetRows([UnclonedRow(localPath)]);
-
-		var item = new WorkItem
-		{
-			Id = "1",
-			Title = "Fix COM-01",
-			Descriptor = WorkDescriptor.ForRepository(WorkKind.FixRule, "panoramicdata", Repository, ("ruleId", "COM-01")),
-			DedupKey = $"fixrule:{Repository}:COM-01"
-		};
+		var (executors, _, item, localPath) = PrepareFixRule();
 
 		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
 
@@ -192,10 +181,22 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B
 	[Fact]
 	public async Task FixRuleAsync_WhenTheRuleIsPendingOnAnOpenPullRequest_SaysSoAndFixesNothing()
 	{
+		var (executors, cache, item, _) = PrepareFixRule();
+		cache.GovernancePullRequests.Record(Repository, new GovernancePullRequest(5, $"https://github.com/{Repository}/pull/5", "gov/20261127-120000-abc123", ["COM-01"]));
+
+		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
+
+		var lines = item.Transcript.Snapshot().Select(line => line.Text).ToList();
+		lines.Should().Contain(text => text.Contains("COM-01", StringComparison.Ordinal) && text.Contains("pending pull request #5", StringComparison.Ordinal));
+		lines.Should().NotContain(text => text.Contains("Fixing", StringComparison.Ordinal));
+	}
+
+	/// <summary>Executors over a cache holding an uncloned repository, and a queued COM-01 fix for it.</summary>
+	private (WorkExecutors Executors, DashboardCacheService Cache, WorkItem Item, string LocalPath) PrepareFixRule()
+	{
 		var executors = CreateExecutors(out var cache);
 		var localPath = Path.Combine(Root, "panoramicdata", "does-not-exist");
 		cache.SetRows([UnclonedRow(localPath)]);
-		cache.GovernancePullRequests.Record(Repository, new GovernancePullRequest(5, $"https://github.com/{Repository}/pull/5", "gov/20261127-120000-abc123", ["COM-01"]));
 
 		var item = new WorkItem
 		{
@@ -205,11 +206,7 @@ public sealed class WorkExecutorsBuildOutcomeTests(ITestOutputHelper output) : B
 			DedupKey = $"fixrule:{Repository}:COM-01"
 		};
 
-		await executors.ExecuteAsync(item, new Progress<string>(), CancellationToken.None);
-
-		var lines = item.Transcript.Snapshot().Select(line => line.Text).ToList();
-		lines.Should().Contain(text => text.Contains("COM-01", StringComparison.Ordinal) && text.Contains("pending pull request #5", StringComparison.Ordinal));
-		lines.Should().NotContain(text => text.Contains("Fixing", StringComparison.Ordinal));
+		return (executors, cache, item, localPath);
 	}
 
 	private static RepositoryDashboardRow UnclonedRow(string localPath)

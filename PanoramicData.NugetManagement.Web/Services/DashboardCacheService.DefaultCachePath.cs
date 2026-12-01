@@ -7,6 +7,10 @@ namespace PanoramicData.NugetManagement.Web.Services;
 /// <summary>The defaultcachepath members of <see cref="DashboardCacheService"/>.</summary>
 public partial class DashboardCacheService
 {
+	private List<RepositoryDashboardRow>? _cachedRows;
+	private List<UngovernedPackage> _ungovernedPackages = [];
+	private DateTimeOffset _lastRefreshUtc = DateTimeOffset.MinValue;
+
 	/// <summary>
 	/// The cache file's location under the user's local application data.
 	/// </summary>

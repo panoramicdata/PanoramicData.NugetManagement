@@ -4,7 +4,7 @@
 /// What a caller already knows about a local clone, handed to <see cref="LocalRepositoryContextBuilder"/>
 /// because the files on disk cannot say it.
 /// </summary>
-public sealed class LocalContextFacts
+public sealed class LocalContextFacts : Models.RepositoryGitHubSettings
 {
 	/// <summary>Gets the default branch name (used for context only).</summary>
 	public string DefaultBranch { get; init; } = "main";
@@ -44,19 +44,4 @@ public sealed class LocalContextFacts
 	/// cannot know it. Null leaves TST-10 reporting RED, so the local path must supply it.
 	/// </summary>
 	public double? LineCoveragePercent { get; init; }
-
-	/// <summary>Gets whether GitHub private vulnerability reporting is on, resolved by the caller; null when unknown.</summary>
-	public bool? PrivateVulnerabilityReportingEnabled { get; init; }
-
-	/// <summary>Gets whether the repository's Sponsorships setting is on, resolved by the caller; null when unknown.</summary>
-	public bool? SponsorshipsEnabled { get; init; }
-
-	/// <summary>Gets whether the repository is private, or null when GitHub could not be asked.</summary>
-	public bool? IsPrivateRepository { get; init; }
-
-	/// <summary>Gets the main_protection custom property value, resolved by the caller; empty when unset, null when unknown.</summary>
-	public string? MainProtection { get; init; }
-
-	/// <summary>Gets whether the repository is archived or a fork, or null when GitHub could not be asked.</summary>
-	public bool? IsArchivedOrFork { get; init; }
 }

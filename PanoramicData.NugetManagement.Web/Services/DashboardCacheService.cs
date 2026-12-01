@@ -13,9 +13,6 @@ public partial class DashboardCacheService
 	private readonly Lock _lock = new();
 	private readonly string _cachePath;
 	private readonly ILogger<DashboardCacheService> _logger;
-	private List<RepositoryDashboardRow>? _cachedRows;
-	private List<UngovernedPackage> _ungovernedPackages = [];
-	private DateTimeOffset _lastRefreshUtc = DateTimeOffset.MinValue;
 
 	private static readonly JsonSerializerOptions _jsonOptions = new()
 	{

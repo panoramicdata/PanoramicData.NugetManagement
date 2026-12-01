@@ -166,7 +166,7 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		var lines = new List<string>();
 		await ApplyAsync(dashboard, row);
 
-		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), lines.Add, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, row, lines.Add);
 
 		push.Success.Should().BeTrue("the fix is on its way to main, just not through a new pull request");
 		push.PendingPullRequests.Should().ContainSingle().Which.Number.Should().Be(5);
@@ -203,7 +203,7 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 		var lines = new List<string>();
 		await ApplyAsync(dashboard, row);
 
-		var push = await dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), lines.Add, TestContext.Current.CancellationToken);
+		var push = await PushAsync(dashboard, row, lines.Add);
 
 		push.PullRequest.Should().NotBeNull("a lookup that failed must not hold a fix back; a possible duplicate is the lesser harm");
 		lines.Should().Contain(line => line.Contains("secondary rate limit", StringComparison.Ordinal));
@@ -226,8 +226,8 @@ public sealed class CommitAndPushBuildGateTests(ITestOutputHelper output) : Test
 
 	private GovernancePullRequestCheck Check() => new(_pullRequests, _pending);
 
-	private Task<CommitAndPushOutcome> PushAsync(DashboardService dashboard, RepositoryDashboardRow row)
-		=> dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), null, TestContext.Current.CancellationToken);
+	private Task<CommitAndPushOutcome> PushAsync(DashboardService dashboard, RepositoryDashboardRow row, Action<string>? log = null)
+		=> dashboard.CommitAndPushAsync(row, "NuGet governance remediation for test", _github, Check(), log, TestContext.Current.CancellationToken);
 
 	private static Task<List<string>> ApplyAsync(DashboardService dashboard, RepositoryDashboardRow row)
 		=> dashboard.ApplyRuleRemediationAsync(row, SecurityMdMissing(), null, TestContext.Current.CancellationToken);

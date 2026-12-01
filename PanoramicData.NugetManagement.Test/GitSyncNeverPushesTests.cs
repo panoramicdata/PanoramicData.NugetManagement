@@ -17,9 +17,7 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	public async Task WithLocalCommitsAhead_PushesNothingAndSaysCommitAndPushWillDeliverThem()
 	{
 		var originBefore = Git(Origin, "rev-parse", "main");
-		File.WriteAllText(Path.Combine(Clone, "local.txt"), "local\n");
-		Git(Clone, "add", "-A");
-		Git(Clone, "commit", "-q", "-m", "local work");
+		CommitLocally("local.txt", "local\n");
 		var lines = new List<string>();
 
 		var (success, _) = await LocalRepo.GitSyncAsync(Identity, lines.Add, TestContext.Current.CancellationToken);
@@ -33,14 +31,7 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	[Fact]
 	public async Task WhenOriginHasMovedOn_FastForwardsTheClone()
 	{
-		var other = Path.Combine(Root, "other");
-		Git(Root, "clone", "-q", Origin, other);
-		Git(other, "config", "user.name", "Test");
-		Git(other, "config", "user.email", "test@example.com");
-		File.WriteAllText(Path.Combine(other, "theirs.txt"), "theirs\n");
-		Git(other, "add", "-A");
-		Git(other, "commit", "-q", "-m", "their work");
-		Git(other, "push", "-q", "origin", "main");
+		PushTheirs();
 
 		var (success, output) = await LocalRepo.GitSyncAsync(Identity, null, TestContext.Current.CancellationToken);
 
