@@ -6,6 +6,10 @@ namespace PanoramicData.NugetManagement.Web.Services;
 /// <summary>The correction members of <see cref="AiFixSession"/>.</summary>
 public partial class AiFixSession
 {
+	private int _turn;
+
+	private string? _lastEvent;
+
 	/// <summary>
 	/// The correction sent when the rule still fails. The rule's own message, verbatim: it is the most
 	/// precise correction available and it is already written for whoever has to act on it. Said

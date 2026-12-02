@@ -90,10 +90,6 @@ public sealed partial class AiFixSession(
 
 	private int _attempt = 1;
 
-	private int _turn;
-
-	private string? _lastEvent;
-
 	/// <summary>What the model said when it last called <c>finish</c> in the current run.</summary>
 
 	/// <summary>
