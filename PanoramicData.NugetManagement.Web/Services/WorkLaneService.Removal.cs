@@ -120,4 +120,28 @@ public partial class WorkLaneService
 
 	/// <summary>Raises <see cref="QueueChanged"/> without trusting its subscribers.</summary>
 	private void RaiseQueueChanged() => Raise(QueueChanged, nameof(QueueChanged));
+
+	/// <summary>
+	/// Raised whenever any lane changes: an item is added, starts, reports progress, or finishes.
+	/// </summary>
+	/// <remarks>
+	/// Raised from whatever thread the change happened on, and — with twenty lanes reporting progress
+	/// — often. Subscribers rendering from it must debounce; see the navigation tree.
+	/// <para>
+	/// This is the UI's event, not the runner's — see <see cref="QueueChanged"/> for the distinction.
+	/// </para>
+	/// </remarks>
+	public event Action? Changed;
+
+	/// <summary>
+	/// Raised whenever what is queued changes: an item is added, started, finished, cancelled or
+	/// removed — as distinct from <see cref="Changed"/>, which also fires for a progress report and is
+	/// what the UI renders from.
+	/// </summary>
+	/// <remarks>
+	/// A progress line is not a change to what is queued, so it does not raise this event. That is what
+	/// lets <see cref="WorkRunnerService"/> use it to decide when to save the queue and when to wake the
+	/// pump, without rewriting the queue file on every one of up to twenty lanes' progress reports.
+	/// </remarks>
+	public event Action? QueueChanged;
 }

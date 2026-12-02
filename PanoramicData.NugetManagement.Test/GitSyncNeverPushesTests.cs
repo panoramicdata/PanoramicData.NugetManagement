@@ -17,10 +17,10 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	public async Task WithLocalCommitsAhead_PushesNothingAndSaysCommitAndPushWillDeliverThem()
 	{
 		var originBefore = Git(Origin, "rev-parse", "main");
-		CommitLocally("local.txt", "local\n");
+		CommitLocalFile();
 		var lines = new List<string>();
 
-		var (success, _) = await LocalRepo.GitSyncAsync(Identity, lines.Add, TestContext.Current.CancellationToken);
+		var (success, _) = await SyncAsync(lines.Add);
 
 		success.Should().BeTrue("the sync itself worked");
 		Git(Origin, "rev-parse", "main").Should().Be(originBefore, "Git Sync must never push main");
@@ -33,7 +33,7 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	{
 		PushTheirs();
 
-		var (success, output) = await LocalRepo.GitSyncAsync(Identity, null, TestContext.Current.CancellationToken);
+		var (success, output) = await SyncAsync(null);
 
 		success.Should().BeTrue(output);
 		Git(Clone, "rev-parse", "main").Should().Be(Git(Origin, "rev-parse", "main"));
@@ -42,11 +42,11 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	[Fact]
 	public async Task WhenMainHasDiverged_SavesTheLocalCommitsOnARecoveredBranchAndLevelsMain()
 	{
-		var stranded = CommitLocally("local.txt", "local\n");
+		var stranded = CommitLocalFile();
 		var theirs = PushTheirs();
 		var lines = new List<string>();
 
-		var (success, output) = await LocalRepo.GitSyncAsync(Identity, lines.Add, TestContext.Current.CancellationToken);
+		var (success, output) = await SyncAsync(lines.Add);
 
 		success.Should().BeTrue(output);
 		Git(Origin, "rev-parse", "main").Should().Be(theirs, "Git Sync must never push main");
@@ -62,12 +62,12 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	[Fact]
 	public async Task WhenMainHasDivergedAndAnUncommittedEditWouldBeLost_SavesTheCommitsButLeavesMainAlone()
 	{
-		var stranded = CommitLocally("local.txt", "local\n");
+		var stranded = CommitLocalFile();
 		PushTheirs();
 		File.WriteAllText(Path.Combine(Clone, "local.txt"), "uncommitted edit\n");
 		var lines = new List<string>();
 
-		var (success, _) = await LocalRepo.GitSyncAsync(Identity, lines.Add, TestContext.Current.CancellationToken);
+		var (success, _) = await SyncAsync(lines.Add);
 
 		success.Should().BeFalse("main could not be levelled without losing the edit");
 		RecoveredBranchesOnOrigin().Should().ContainSingle("the commits are safe on origin whatever happens to main");
@@ -79,11 +79,11 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	[Fact]
 	public async Task WhenTheLocalCommitsAreAlreadyOnAnOriginBranch_LevelsMainWithoutAnotherBranch()
 	{
-		var stranded = CommitLocally("local.txt", "local\n");
-		Git(Clone, "push", "-q", "origin", "main:refs/heads/gov/20261128-120000-abc123");
+		var stranded = CommitLocalFile();
+		PushMainToDeliveredBranch();
 		var theirs = PushTheirs();
 
-		var (success, output) = await LocalRepo.GitSyncAsync(Identity, null, TestContext.Current.CancellationToken);
+		var (success, output) = await SyncAsync(null);
 
 		success.Should().BeTrue(output);
 		RecoveredBranchesOnOrigin().Should().BeEmpty("the commits are already on origin");
@@ -94,16 +94,24 @@ public sealed class GitSyncNeverPushesTests() : B1CloneWithOriginTestBase(Owner,
 	[Fact]
 	public async Task WhenOnlyAheadWithCommitsAlreadyOnAnOriginBranch_LevelsMain()
 	{
-		CommitLocally("local.txt", "local\n");
-		Git(Clone, "push", "-q", "origin", "main:refs/heads/gov/20261128-120000-abc123");
+		CommitLocalFile();
+		PushMainToDeliveredBranch();
 		var originMain = Git(Origin, "rev-parse", "main");
 
-		var (success, output) = await LocalRepo.GitSyncAsync(Identity, null, TestContext.Current.CancellationToken);
+		var (success, output) = await SyncAsync(null);
 
 		success.Should().BeTrue(output);
 		Git(Clone, "rev-parse", "main").Should().Be(originMain, "a commit already delivered must not be carried into a second pull request");
 		RecoveredBranchesOnOrigin().Should().BeEmpty();
 	}
+
+	private string CommitLocalFile() => CommitLocally("local.txt", "local\n");
+
+	private void PushMainToDeliveredBranch()
+		=> Git(Clone, "push", "-q", "origin", "main:refs/heads/gov/20261128-120000-abc123");
+
+	private Task<(bool Success, string Output)> SyncAsync(Action<string>? onOutput)
+		=> LocalRepo.GitSyncAsync(Identity, onOutput, TestContext.Current.CancellationToken);
 
 	private string CommitLocally(string file, string content)
 	{
