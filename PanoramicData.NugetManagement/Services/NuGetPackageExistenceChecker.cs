@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 
 namespace PanoramicData.NugetManagement.Services;
@@ -12,9 +13,30 @@ namespace PanoramicData.NugetManagement.Services;
 /// </remarks>
 public class NuGetPackageExistenceChecker
 {
-	private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(20) };
+	private static readonly HttpClient _defaultHttpClient = new() { Timeout = TimeSpan.FromSeconds(20) };
 
-	private readonly Dictionary<string, bool?> _cache = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HttpClient _httpClient;
+
+	// Only "published" is remembered: the rule registry keeps this instance for the life of the app,
+	// so a cached "not found" would outlive the release that fixes it.
+	private readonly ConcurrentDictionary<string, bool> _published = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="NuGetPackageExistenceChecker"/> class.
+	/// </summary>
+	public NuGetPackageExistenceChecker()
+		: this(_defaultHttpClient)
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="NuGetPackageExistenceChecker"/> class.
+	/// </summary>
+	/// <param name="httpClient">The client used to reach nuget.org.</param>
+	public NuGetPackageExistenceChecker(HttpClient httpClient)
+	{
+		_httpClient = httpClient;
+	}
 
 	/// <summary>
 	/// Gets whether nuget.org holds any version of a package.
@@ -32,9 +54,9 @@ public class NuGetPackageExistenceChecker
 			return null;
 		}
 
-		if (_cache.TryGetValue(packageId, out var cached))
+		if (_published.ContainsKey(packageId))
 		{
-			return cached;
+			return true;
 		}
 
 		bool? published;
@@ -55,7 +77,11 @@ public class NuGetPackageExistenceChecker
 			published = null;
 		}
 
-		_cache[packageId] = published;
+		if (published == true)
+		{
+			_published[packageId] = true;
+		}
+
 		return published;
 	}
 }
