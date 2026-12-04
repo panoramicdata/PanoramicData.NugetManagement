@@ -1,5 +1,6 @@
 #:project C:\Users\david\source\repos\panoramicdata\PanoramicData.NugetManagement\PanoramicData.NugetManagement\PanoramicData.NugetManagement.csproj
 #:package Microsoft.Extensions.Configuration.UserSecrets@10.0.12
+#:package Refit.Reflection@17.1.0
 #:property TreatWarningsAsErrors=false
 #:property PublishAot=false
 #:property JsonSerializerIsReflectionEnabledByDefault=true
@@ -10,6 +11,8 @@
 // Tokens come from existing user secrets: GitHub:Token (the NugetManagement.Test project) and
 // AppSettings:CodacyApiToken (the Web project). Neither is printed. The two properties above re-enable reflection JSON,
 // which file-based apps disable; without them Codacy.Api fails and every Codacy-backed rule silently passes.
+// Refit.Reflection is pinned to match Refit 17.1.0 (the repository's CPM pin does not reach a file-based app): 17.0.0
+// throws MissingMethodException inside Codacy.Api, TST-10 reads RED and CQ-05/CQ-06 cannot be trusted.
 // The rules are this repository's current RuleRegistry, so a rule added since the last run applies immediately.
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -54,7 +57,8 @@ foreach (var rule in RuleRegistry.Rules)
 	}
 	else
 	{
-		failed.Add($"[FAIL] {result.RuleId} ({result.Severity}): {result.Message}");
+		failed.Add($"[FAIL] {result.RuleId} ({result.Severity}): {result.Message}"
+			+ (result.Advisory is { } advisory ? $"\n    detail: {advisory.Detail}" : string.Empty));
 	}
 }
 

@@ -85,7 +85,7 @@ Do the generation with a PowerShell script, and check the total row count agains
 
 - **Run the harness** (assess/Assess.cs). It must read Codacy: the TST-10 coverage figure must match `GET https://app.codacy.com/api/v3/analysis/organizations/gh/panoramicdata/repositories/<P>?branch=main`. If the harness reports the Codacy token absent, or its GitHub token is missing, stop and tell the user which user secret to set. Never judge governance without both.
 - **Fix every failing rule.** Expect CQ-05 (issues), CQ-06 (file grades: duplicated property blocks between create, update and content models) and SEC-02. Dispatch the Codacy agent (agent-prompts.md §Codacy) in a worktree. Refactor rather than suppress: no `.codacy.yml` exclusions for source or tests.
-- **After pushing,** wait until Codacy's `lastAnalysedCommit` and `lastCommitWithCoverage` both equal HEAD, then re-run the harness.
+- **After pushing,** wait until Codacy's `data.lastAnalysedCommit.sha` and `data.coverage.lastCommitWithCoverage` (it sits under `coverage`) both equal HEAD, then re-run the harness.
 - **PKG-14 (never published)** clears only after release.
 
 ## 9. README and docs

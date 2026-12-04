@@ -103,3 +103,26 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
 - **The full PanoramicData.Skills test suite runs live integration tests** that time out without credentials. For a
   skill change, run the governance tests (`--filter` on DocumentedScriptsExist, DotnetOptionCollision, SkillIndexCoverage
   and the like) and let the PR's CI run the rest. That project uses VSTest: `dotnet test <csproj>`, not `--project`.
+
+## A small API with no response schemas and a production-only account (Pulsant.Api, 2026-12-04)
+
+- **When the docs give no response bodies, capture shapes before modelling.** A read-only probe that saves raw responses
+  to git-ignored `temp/` and prints only field names, JSON types and masked formats (digits as `9`) settled ID types,
+  timestamp formats and paging quirks without customer data entering the transcript or the repository. Mask letters
+  case-sensitively (`-creplace`): a case-insensitive mask reported upper-case ticket prefixes as lower-case.
+- **Never hand-extract a user secret in PowerShell for curl.** A `-match`/`-replace` one-liner over
+  `dotnet user-secrets list` yielded a 4-character string, so "real key" curl tests sent garbage and a wrong conclusion
+  nearly followed. Probe through the library (a file-based app with `#:project`) and print only the key's length.
+- **Offset-less vendor timestamps may be local time.** Compare them with any ISO twin across summer and winter before
+  reading them as UTC; Pulsant's are UK local time, so the core needed a Europe/London converter with a built-in UK rule
+  for hosts without time-zone data.
+- **Prove the write format with the one approved live write before fanning out.** A set-and-restore round trip on a
+  reversible field verified JSON bodies, both the PUT and its POST alias, and the write response model in one pass.
+- **For an API of about a dozen operations, implement the exemplar and the smallest category yourself and give the
+  remaining category to one agent.** Six agents would be pure overhead; one agent in parallel with the GitHub, Codacy and
+  README work still saves time. Drop the core-hardening agent when coverage is already 100%.
+- **GitHub Actions can be slow to create runs during an incident.** A PR then shows only Codacy and reads BLOCKED. Check
+  `https://www.githubstatus.com/api/v2/summary.json` before diagnosing; an empty commit is unnecessary, since the runs
+  appear late. Publish.ps1 still worked because the tag run started within its one-minute window.
+- **The Write and Edit tools turn a `\u002B` escape in C# source into a literal `+`.** Build such expected strings from
+  two parts, or assert on the decoded value.
