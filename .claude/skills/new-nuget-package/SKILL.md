@@ -75,7 +75,7 @@ Ask questions **only** at checkpoints, with the AskUserQuestion form: at most fo
   - operations that cannot be built safely.
 
   A form cannot carry secrets. For live access, the recommended option is "I'll set them myself", followed by the exact `dotnet user-secrets set <key> <value> --project <P>.IntegrationTest` commands to run. Never ask for a password in chat.
-- **C, before release (always).** Findings that need a decision, then the publish go-ahead. **Never publish without an explicit yes at C.**
+- **C, before release (always).** Findings that need a decision, then the publish go-ahead. Also hand the user the two things only they can do: the nuget.org trusted-publishing policy and the REPO-07 custom-properties command (phases.md §10). **Never publish without an explicit yes at C.**
 
 Standing answers. Never ask about coverage, visibility, live-test policy or side-effect policy. The ID and version line are defaults that checkpoint A confirms.
 - **Coverage:** every non-deprecated operation of every in-scope REST API.
