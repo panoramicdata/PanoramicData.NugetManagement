@@ -89,6 +89,7 @@ Do the generation with a PowerShell script, and check the total row count agains
 - **Fix every failing rule.** Expect CQ-05 (issues), CQ-06 (file grades: duplicated property blocks between create, update and content models) and SEC-02. Dispatch the Codacy agent (agent-prompts.md §Codacy) in a worktree. Refactor rather than suppress: no `.codacy.yml` exclusions for source or tests.
 - **After pushing,** wait until Codacy's `data.lastAnalysedCommit.sha` and `data.coverage.lastCommitWithCoverage` (it sits under `coverage`) both equal HEAD, then re-run the harness.
 - **PKG-14 (never published)** clears only after release.
+- **REPO-07 (branch protection)** clears only after the user runs the custom-properties command handed over at checkpoint C (§10). Do not try to fix it.
 
 ## 9. README and docs
 
@@ -102,14 +103,14 @@ Also update `CHANGELOG.md`.
 
 - **Ask the form:** decisions found along the way, plus "Publish <P> now?".
 - **Trusted publishing** must be configured on nuget.org, and only the user can do it. Unless it is already confirmed, include in the form: "Add a trusted publishing policy on nuget.org (signed in as the account named by `user:` under `NuGet/login` in ci.yml): Account > Trusted Publishing > Add, type GitHub Actions, owner `panoramicdata`, repository `<P>`, workflow `ci.yml`, environment empty."
-- **Branch protection (REPO-07)** needs an organisation owner, and only the user can do it: the custom properties are editable by organisation actors only, and an agent's token gets 422. Unless `gh api repos/panoramicdata/<P>/properties/values` already shows `main_protection`, include the command in the form, for the user to run:
+- **Branch protection (REPO-07)** needs an organisation owner, and only the user can do it: the organisation's property schema makes the custom properties editable by organisation actors only (`values_editable_by: org_actors`), so an agent's token cannot set them. Unless `gh api repos/panoramicdata/<P>/properties/values` already shows `main_protection`, include the command in the form, for the user to run:
 
   ```powershell
   '{"properties":[{"property_name":"main_protection","value":"org_ruleset"},{"property_name":"open_source","value":"true"},{"property_name":"repo_class","value":"nuget_package"},{"property_name":"required_check","value":"build"}]}' | gh api -X PATCH repos/panoramicdata/<P>/properties/values --input -
   gh api -X PATCH repos/panoramicdata/<P> -F allow_auto_merge=true -F delete_branch_on_merge=true
   ```
 
-  These are the values every published package repository carries (Splunk.Api, Blink1.Api, Pulsant.Api). `required_check=build` works only because the paragon's ci.yml has a `build` job that reports on pull requests; a required check that never reports blocks every merge. `main` becomes PR-only at once: `Publish.ps1` pushes only a tag, but any later change goes by pull request.
+  These are the values Splunk.Api, Blink1.Api and Pulsant.Api carry. `required_check=build` works only because the paragon's ci.yml has a `build` job that reports on pull requests; a required check that never reports blocks every merge. `main` becomes PR-only at once: `Publish.ps1` pushes only a tag, but any later change goes by pull request.
 - **On a yes:** on a clean, synced `main`, run `./Publish.ps1`. The version comes from NBGV height, not your guess.
 - **Confirm** the release run's publish job, and that the version appears at `https://api.nuget.org/v3-flatcontainer/<id>/index.json`.
 - **Re-run the harness: 91/91 is done.**

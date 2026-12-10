@@ -45,10 +45,10 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
 - **Measure the device before writing tests from the vendor's docs.** Four documented behaviours were wrong for the real firmware. A small file-based probe (`#:project` the library) settles each one in minutes.
 - **The endpoint inventory becomes a protocol inventory.** PanoramicData.Dmx's `docs/endpoints/<device>.md` has one row per packet or sequence the library sends: `| Packet | Devices | Bytes | Protocol member | Test | Verified live |`, with the source of the protocol (and its licence) above the table. `InventoryTests` keeps it and the protocol class in step, the unit tests pin every packet's exact bytes, and the `Verified live` column says which hardware has actually received each one.
 - **Live tests need the physical device and a driver the library can open.** On Windows that is WinUSB, bound with Zadig, or the vendor's own driver. Write the driver setup into the README and docs/TESTING.md. With no device attached, the integration tests fail with a message saying so, never skip, and run one at a time (`parallelizeTestCollections: false`), because only one process can hold the device. CI runs the unit tests only, as the standing live-test answer in SKILL.md already says.
-- **Find the device by vendor and product ID, then read the interface GUID its bound driver registered.** Zadig registers a different GUID from the vendor's driver, so a hard-coded vendor GUID fails on a Zadig-bound device.
+- **Find the device by vendor and product ID, then read the interface GUID its bound driver registered.** Zadig and the vendor's driver register different GUIDs, so read whichever one the bound driver registered rather than hard-coding the vendor's.
 - **Record what was proven on which hardware.** Keep a verification-status table in docs/TESTING.md (each device, driver and OS as "verified live" or "unit-verified only"), and never write unproven setup advice as fact. Dmx's README told Control One users not to replace a composite parent's driver, which no one had seen on hardware; it had to be corrected to "untried".
 - **A device with no IN endpoint never confirms a write.** Only the physical output proves a packet arrived, so a live test is "the lights did what was expected", and a fixture left outside its control mode looks exactly like a broken protocol. Check that first.
-- **Timing-critical output on Windows needs a high-resolution waitable timer** (`CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`). `Thread.Sleep(1)` lasts a 15.6 ms tick, so a 25 ms wait becomes 31 ms. Put the timer behind an interface (Dmx's `IFrameWaiter`) and use `TimeProvider` so the schedule is unit-testable.
+- **Timing-critical output on Windows needs a high-resolution waitable timer** (`CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`). Ordinary waits round up to a multiple of the 15.6 ms timer tick, which breaks a 25 ms frame interval. Put the timer behind an interface (Dmx's `IFrameWaiter`) and use `TimeProvider` so the schedule is unit-testable.
 - **COM-02 wants CONTRIBUTING.md verbatim,** Refit line included; do not adapt it.
 - **The codacy skill has an `add-repo` action** that its SKILL.md does not list.
 
@@ -141,12 +141,13 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
 - **A worker started in a constructor or `Open` can raise events before any test has subscribed.** Dmx's refresher
   thread started in the constructor, so on the Linux CI runner the first scripted send failure raised `Reconnecting`
   before the handler was attached, and `Dispose_FromAStateChangedHandler_DoesNotDeadlock` waited its full 10 seconds
-  and failed. It passed every time locally. The fix gave the fake driver a `SendGate` (`ManualResetEventSlim`) that
+  and failed. The fix gave the fake driver a `SendGate` (`ManualResetEventSlim`) that
   holds the first send until the test has subscribed and calls `gate.Set()`. Gate any fake whose first call raises an
   event, and tell callers in the README to read the current state after subscribing.
 - **README code samples that `await` fail the compile check on CA2007** (warning in the estate `.editorconfig`, an
   error with `TreatWarningsAsErrors`): a top-level `await Task.Delay(40);` is correct sample code. Add
   `#:property NoWarn=CA2007` to the file-based sample harness under `temp/`, never to the library (phases.md §9).
 - **REPO-07 needs an organisation owner.** The `main_protection`, `open_source`, `repo_class` and `required_check`
-  custom properties are editable by organisation actors only; the agent's token got 422 setting them. Hand the user
+  custom properties are `values_editable_by: org_actors` (`gh api orgs/panoramicdata/properties/schema`), so a
+  repository admin cannot set them, and the Dmx agent's attempt was refused. Hand the user
   the command at checkpoint C (phases.md §10) rather than retrying.
