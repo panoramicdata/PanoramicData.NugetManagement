@@ -148,10 +148,29 @@ if (-not $runId) {
 }
 
 Write-Information "Run: https://github.com/$repoFullName/actions/runs/$runId"
-gh run watch $runId --repo $repoFullName --exit-status --interval 20
-$runExitCode = $LASTEXITCODE
 
-if ($runExitCode -ne 0) {
+# 'gh run watch' also exits non-zero when it loses GitHub (a 502 or a timeout) while the run is healthy,
+# perhaps still waiting for a deployment approval. Only the run's own conclusion says whether it failed.
+$conclusion = $null
+for ($attempt = 1; $attempt -le 10 -and -not $conclusion; $attempt++) {
+	gh run watch $runId --repo $repoFullName --exit-status --interval 20
+	$runJson = gh run view $runId --repo $repoFullName --json status,conclusion 2>$null
+	if ($LASTEXITCODE -eq 0 -and $runJson) {
+		$run = $runJson | ConvertFrom-Json
+		if ($run.status -eq 'completed') { $conclusion = $run.conclusion }
+	}
+	if (-not $conclusion -and $attempt -lt 10) {
+		Write-Warning "The release run has not finished, or GitHub did not answer (attempt $attempt of 10); watching it again."
+		Start-Sleep -Seconds 30
+	}
+}
+
+if (-not $conclusion) {
+	Write-Error "Could not read the result of the release run. It may still be running or waiting for approval, so do not re-run anything until it has finished: https://github.com/$repoFullName/actions/runs/$runId"
+	exit 1
+}
+
+if ($conclusion -ne 'success') {
 	Write-Information ""
 	Write-Warning "The release run did not succeed: https://github.com/$repoFullName/actions/runs/$runId"
 
