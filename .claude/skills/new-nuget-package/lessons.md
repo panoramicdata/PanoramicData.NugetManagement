@@ -37,12 +37,18 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
 - `gh` REST calls give spurious rate limits on this machine. Use `gh api graphql` for check-run status, and `gh auth token` (not `gh auth status`) for login checks.
 - Read-only guards must allow the vendor's read-only POSTs: login, creating searches, and post-process reads.
 
-## Packages that are not REST clients (Blink1.Api, USB HID, 2026-11-08)
+## Packages that are not REST clients (Blink1.Api, USB HID, 2026-11-08; PanoramicData.Dmx, USB bulk, 2026-12-09)
 
 - **The skill still applies; Refit does not.** HTTP-01 is not applicable without an HTTP package. HTTP-02 still applies to any `*ClientOptions.cs`: make `IsReadOnly` refuse every state-changing command before it is sent.
 - **Put the hardware behind an internal interface** and keep the adapter thin enough to carry `[ExcludeFromCodeCoverage(Justification = ...)]`, with the live tests covering it. A public constructor that chains to a device-opening one can never be covered without a device; use a static `Open(options)` factory instead.
 - **Retrying after a send is right when every operation is idempotent** (device commands that set or read state), unlike HTTP. Say why in the code, and never repeat a command whose repetition has a cost (a flash write).
 - **Measure the device before writing tests from the vendor's docs.** Four documented behaviours were wrong for the real firmware. A small file-based probe (`#:project` the library) settles each one in minutes.
+- **The endpoint inventory becomes a protocol inventory.** PanoramicData.Dmx's `docs/endpoints/<device>.md` has one row per packet or sequence the library sends: `| Packet | Devices | Bytes | Protocol member | Test | Verified live |`, with the source of the protocol (and its licence) above the table. `InventoryTests` keeps it and the protocol class in step, the unit tests pin every packet's exact bytes, and the `Verified live` column says which hardware has actually received each one.
+- **Live tests need the physical device and a driver the library can open.** On Windows that is WinUSB, bound with Zadig, or the vendor's own driver. Write the driver setup into the README and docs/TESTING.md. With no device attached, the integration tests fail with a message saying so, never skip, and run one at a time (`parallelizeTestCollections: false`), because only one process can hold the device. CI runs the unit tests only, as the standing live-test answer in SKILL.md already says.
+- **Find the device by vendor and product ID, then read the interface GUID its bound driver registered.** Zadig and the vendor's driver register different GUIDs, so read whichever one the bound driver registered rather than hard-coding the vendor's.
+- **Record what was proven on which hardware.** Keep a verification-status table in docs/TESTING.md (each device, driver and OS as "verified live" or "unit-verified only"), and never write unproven setup advice as fact. Dmx's README told Control One users not to replace a composite parent's driver, which no one had seen on hardware; it had to be corrected to "untried".
+- **A device with no IN endpoint never confirms a write.** Only the physical output proves a packet arrived, so a live test is "the lights did what was expected", and a fixture left outside its control mode looks exactly like a broken protocol. Check that first.
+- **Timing-critical output on Windows needs a high-resolution waitable timer** (`CreateWaitableTimerExW` with `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`). Ordinary waits round up to a multiple of the 15.6 ms timer tick, which breaks a 25 ms frame interval. Put the timer behind an interface (Dmx's `IFrameWaiter`) and use `TimeProvider` so the schedule is unit-testable.
 - **COM-02 wants CONTRIBUTING.md verbatim,** Refit line included; do not adapt it.
 - **The codacy skill has an `add-repo` action** that its SKILL.md does not list.
 
@@ -69,7 +75,7 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
 - **Write down which agent id is which** before sending any `SendMessage`: a brief meant for one category agent went to another, and needed a correcting message.
 - **Merge shared-type owners before borrowers**, then run a deliberate dedupe pass (observable models, async job shapes, reference types, entity-type enums, test kits): Codacy counts duplication across categories.
 - **Codacy Agentlinter grades `AGENTS.md`** for priority signals and for compound instructions (four actions in one bullet). The finding appears only after the push is analysed.
-- **Sonar S1313 does not fire on RFC 5737 documentation addresses** (192.0.2.x, 198.51.100.x, 203.0.113.x). Lizard miscounts a method whose body is a raw `$$"""` string, so build such strings by concatenation.
+- **Sonar S1313 does not fire on RFC 5737 documentation addresses** (192.0.2.x, 198.51.100.x, 203.0.113.x). Lizard miscounts a method whose body is a raw `$$"""` string, so build such strings by concatenation. It also reads a verbatim string ending in a backslash (`@"USB\VID_1234\"`) as unterminated and runs on into the following code: in PanoramicData.Dmx it counted a 74-line test method and raised a Codacy finding. Write such a string as a regular escaped one (`"USB\\VID_1234\\"`).
 - **Repeated Assess runs can exhaust the GitHub REST limit** (`Octokit.RateLimitExceededException`): check `gh api rate_limit` and wait for the reset. A locked KeePassXC makes the Codacy skill's broker time out, while Assess.cs still reads Codacy with its own token.
 - Python is not installed on this machine: edit with the Edit and Write tools or PowerShell.
 
@@ -126,3 +132,22 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
   appear late. Publish.ps1 still worked because the tag run started within its one-minute window.
 - **The Write and Edit tools turn a `\u002B` escape in C# source into a literal `+`.** Build such expected strings from
   two parts, or assert on the decoded value.
+
+## A library with a background thread and events (PanoramicData.Dmx, 2026-12-09)
+
+- **Codacy's SonarC# reported S3264 ("event is never invoked") for a null-conditional `StateChanged?.Invoke(...)`**
+  (Dmx's sat inside a `try` that guards against handler exceptions). Copy the event to a local, return if it is null,
+  then invoke the local (`handler(this, args)`). The finding cleared.
+- **A worker started in a constructor or `Open` can raise events before any test has subscribed.** Dmx's refresher
+  thread started in the constructor, so on the Linux CI runner the first scripted send failure raised `Reconnecting`
+  before the handler was attached, and `Dispose_FromAStateChangedHandler_DoesNotDeadlock` waited its full 10 seconds
+  and failed. The fix gave the fake driver a `SendGate` (`ManualResetEventSlim`) that
+  holds the first send until the test has subscribed and calls `gate.Set()`. Gate any fake whose first call raises an
+  event, and tell callers in the README to read the current state after subscribing.
+- **README code samples that `await` fail the compile check on CA2007** (warning in the estate `.editorconfig`, an
+  error with `TreatWarningsAsErrors`): a top-level `await Task.Delay(40);` is correct sample code. Add
+  `#:property NoWarn=CA2007` to the file-based sample harness under `temp/`, never to the library (phases.md §9).
+- **REPO-07 needs an organisation owner.** The `main_protection`, `open_source`, `repo_class` and `required_check`
+  custom properties are `values_editable_by: org_actors` (`gh api orgs/panoramicdata/properties/schema`), so a
+  repository admin cannot set them, and the Dmx agent's attempt was refused. Hand the user
+  the command at checkpoint C (phases.md §10) rather than retrying.
