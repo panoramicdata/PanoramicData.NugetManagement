@@ -126,3 +126,25 @@ Each item cost real debugging time in an earlier package (mostly Splunk.Api, 202
   appear late. Publish.ps1 still worked because the tag run started within its one-minute window.
 - **The Write and Edit tools turn a `\u002B` escape in C# source into a literal `+`.** Build such expected strings from
   two parts, or assert on the decoded value.
+
+## A tiny API with two credential kinds, seeded from a sibling (NuanceLabs.Api, 2026-12-14)
+
+- **Seeding from a sibling repo copies its `UserSecretsId`.** Replace it with a fresh GUID before any secret is stored,
+  or the new package shares the sibling's secret store. The seed may also carry a doubled UTF-8 BOM in
+  `Directory.Packages.props` (NU1015) and its Codacy badge project id (README-02 names the correct one).
+- **`dotnet user-secrets set` needs a project that loads.** Mid-refactor it exits 1 with no useful message. The store is
+  a JSON file at `%APPDATA%\Microsoft\UserSecrets\<id>\secrets.json`, so write it directly, and report only the value's
+  length and prefix. The tool also echoes the value it saves, so discard its output.
+- **KeePassXC `get-credential --json` redacts the password** (`password: null`, `secretsRedacted: true`). Pass
+  `--reveal-secret` only when the user has asked for the value to be stored, and never print it.
+- **CI-08 and SEC-02 conflict over `NuGet/login`.** CI-08 requires the literal `uses: NuGet/login@v1`; Codacy's
+  Semgrep flags an action not pinned to a commit SHA. Pin `codacy/codacy-coverage-reporter-action` (not governed by
+  CI-08) and keep `NuGet/login@v1 # nosemgrep` with a comment saying why. Pinning `NuGet/login` fails CI-08.
+- **Two auth schemes on one host means two clients over one core,** as for Tenable. The abstract options base must still
+  live in a file named `*ClientOptions.cs` (HTTP-02).
+- **A no-sandbox, real-account API still gets live tests when the user says so.** Run the read tests first, review the
+  write test for cleanup in `finally` before spending credits, and record exactly what was run.
+- **A worktree folder can survive `git worktree remove` with "Permission denied"** when the shell started inside it.
+  `cd` out first, then `rd /s /q \\?\<path>` and `git worktree prune`.
+- **Do not trust a chained `A; B` after a build.** In PowerShell a failed native build does not stop the next line, so a
+  commit ran after a failing check. Gate each step on `$LASTEXITCODE`.
